@@ -1,8 +1,8 @@
 # ChemView
 
-**计算化学工作台 · 1.0.01 r55 · Windows x64**
+**计算化学工作台 · 1.0.01 · Windows x64**
 
-[下载 Windows 版 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-r55.zip)　·　[使用说明书](output/manual/ChemView_使用说明书.md)　·　[SI 提取命令行](SI-CLI.md)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)
+[下载 Windows 版 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-1.0.01.zip)　·　[使用说明书](output/manual/ChemView_使用说明书.md)　·　[SI 提取命令行](SI-CLI.md)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)
 
 ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志、能量曲线和振动模式，并导出结构文件和高清图片。
 
@@ -10,7 +10,7 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 
 ## 快速开始
 
-1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [windows-r55](https://github.com/MyLa-357/ChemView/tree/windows-r55)。
+1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [Windows 1.0.01](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
 2. 将压缩包完整解压到本地文件夹，保留 `ChemView.exe` 旁的 `_internal` 和 `third-party` 目录。双击 `ChemView.exe` 即可启动，无需另装 Python。
 3. 点击水分子示例，或直接把文件拖到工作台。可在 **View → Language** 切换界面语言。
 
@@ -47,7 +47,7 @@ py -3.13 -m venv .venv
 Copy-Item -LiteralPath 'third-party','THIRD_PARTY_NOTICES.md','发布前核查.md' -Destination 'dist\ChemView' -Recurse -Force
 ```
 
-构建产物位于 `dist\ChemView`。请保留完整目录。已打包的 r55 版本及其校验信息见 [Windows 分支](https://github.com/MyLa-357/ChemView/tree/windows-r55)。
+构建产物位于 `dist\ChemView`。请保留完整目录。已打包的 1.0.01 版本及其校验信息见 [Windows 分支](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
 
 ## 可选功能和数据范围
 

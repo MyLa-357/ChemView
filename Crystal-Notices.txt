@@ -1,0 +1,11 @@
+ChemView crystal tools use the unmodified Gemmi 0.7.5 Python package.
+Gemmi is copyright Marcin Wojdyr and contributors and is distributed
+under the Mozilla Public License 2.0, included at gemmi/LICENSE.txt.
+Source code for this version is available from
+https://github.com/project-gemmi/gemmi/tree/v0.7.5
+
+VESTA is a separate application by K. Momma and F. Izumi. ChemView
+reads embedded structural data independently. No part of the VESTA
+distribution is included or required. For usage terms,
+acknowledgment and downloads see https://jp-minerals.org/vesta/en/download.html
+and https://doi.org/10.1107/S0021889811038970.

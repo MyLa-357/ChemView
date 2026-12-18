@@ -1,0 +1,5 @@
+* -text
+*.sqlite3 binary
+*.png binary
+*.otf binary
+*.ico binary

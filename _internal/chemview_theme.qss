@@ -1,0 +1,131 @@
+QMainWindow, QDialog { background: $window; color: $text; }
+QMenuBar { background: $surface; border-bottom: 1px solid $border; }
+QMenuBar::item { padding: 5px 11px; background: transparent; }
+QMenuBar::item:selected, QMenu::item:selected { background: $hover; }
+QMenu { background: $surface; border: 1px solid $border; padding: 4px; }
+QMenu::item { padding: 6px 24px; }
+QToolBar { background: $surface; border: none; border-bottom: 1px solid $border;
+           padding: 7px 12px; spacing: 8px; }
+QToolBar::separator { width: 1px; background: $border; margin: 4px 3px; }
+QStatusBar { background: $band; color: $muted; border-top: 1px solid $border; }
+QFrame[workspaceCard="true"] { background: $surface; border: 1px solid $border;
+                              border-radius: 9px; }
+QFrame[workspaceCard="true"][dragActive="true"] { border: 2px solid $accent; }
+QFrame#documentBar { background: transparent; border: none; }
+QWidget#viewportEmpty { background: $viewport; border-radius: 8px; }
+QLabel#wordmark { color: $text; padding-right: 6px; }
+QFrame#crystalSettings { background: $soft; border-left: 1px solid $border; }
+QFrame#crystalSettings QSpinBox, QFrame#crystalSettings QDoubleSpinBox { min-height: 29px; }
+QLabel[role="section"] { color: $text; font-weight: bold; padding-top: 6px; }
+QLabel[role="heading"] { color: $text; font-weight: bold; }
+QLabel[role="muted"] { color: $muted; }
+QLabel[role="metadata"] { background: $selected; color: $text; border-radius: 6px;
+                         padding: 5px 10px; }
+QPushButton, QToolBar QToolButton { background: $surface; border: 1px solid $control_border;
+                                   border-radius: 5px; padding: 4px 9px; min-height: 20px; }
+QPushButton[compact="true"] { padding: 3px; }
+QWidget#viewportEmpty QPushButton { min-height: 24px; padding: 6px 16px; border-radius: 6px; }
+QPushButton:hover, QToolBar QToolButton:hover { background: $hover; border-color: $accent; }
+QPushButton:pressed, QToolBar QToolButton:pressed,
+QPushButton:checked, QToolBar QToolButton:checked { background: $selected; color: $text; }
+QPushButton:focus, QToolBar QToolButton:focus, QComboBox:focus, QLineEdit:focus {
+    border: 1px solid $accent;
+}
+QToolButton[atomLabel="true"] {
+    background: $surface; border: 1px solid $control_border; border-radius: 5px; padding: 4px;
+}
+QToolButton[bondOrderChoice="true"] {
+    background: $surface; border: 1px solid $control_border; border-radius: 5px; padding: 2px;
+}
+QToolButton[atomLabel="true"]:hover, QToolButton[bondOrderChoice="true"]:hover {
+    background: $hover; border-color: $control_border;
+}
+QToolButton[atomLabel="true"]:checked, QToolButton[bondOrderChoice="true"]:checked {
+    background: $selected; border-color: $accent;
+}
+QToolButton[atomLabel="true"]:focus, QToolButton[bondOrderChoice="true"]:focus { border-color: $accent; }
+QToolButton[atomLabel="true"]:disabled { background: $soft; border-color: $border; }
+QPushButton:disabled, QToolButton:disabled { background: $soft; color: $disabled;
+                                            border-color: $border; }
+QPushButton[primary="true"], QToolButton[primary="true"] {
+    background: $accent; color: $on_accent; border-color: $accent; font-weight: bold;
+}
+QPushButton[primary="true"]:hover, QToolButton[primary="true"]:hover {
+    background: $accent_hover; border-color: $accent_hover;
+}
+QPushButton[primary="true"]:focus, QToolButton[primary="true"]:focus {
+    border-color: $control_border;
+}
+QComboBox, QLineEdit { background: $surface; border: 1px solid $control_border;
+                      border-radius: 5px; min-height: 20px; padding: 3px 6px; }
+QComboBox { combobox-popup: 0; }
+QComboBox QAbstractItemView {
+    background: $surface; color: $text; border: 1px solid $control_border; outline: 0;
+    selection-background-color: $selected; selection-color: $text;
+}
+QComboBox QAbstractItemView::item:hover, QComboBox QAbstractItemView::item:selected {
+    background: $selected; color: $text;
+}
+QWidget#editorTools QToolButton, QWidget#editorTools QSpinBox {
+    background: $soft; color: $text; border: 1px solid $control_border;
+    border-radius: 5px; padding: 4px 7px; min-height: 18px;
+}
+QWidget#editorTools QToolButton[menuControl="true"] { padding-right: 14px; }
+QWidget#editorTools QToolButton:hover { background: $hover; border-color: $control_border; }
+QWidget#editorTools QToolButton:checked { background: $selected; border-color: $control_border; }
+QWidget#editorTools QToolButton:focus { border-color: $accent; }
+QTabWidget::pane { border: 1px solid $border; border-radius: 5px; top: -1px;
+                   background: $surface; }
+QTabBar::tab { background: $soft; color: $muted; border: 1px solid $border;
+               border-bottom: none; border-top-left-radius: 5px;
+               border-top-right-radius: 5px; padding: 6px; margin-right: 2px; }
+QTabBar::tab:selected { background: $surface; color: $text; border-top: 2px solid $accent; }
+QTabBar::tab:!selected:hover { color: $text; background: $hover; }
+QTabWidget#resultsTabs::pane { border: none; top: 0; }
+QTabBar#resultSections::tab { background: $surface; border: none; border-radius: 0;
+    border-bottom: 2px solid $border; color: $muted; padding: 7px 6px; margin-right: 0; }
+QTabBar#resultSections::tab:selected { color: $text; background: $soft; border-bottom-color: $accent;
+    font-weight: bold; }
+QTabBar#resultSections::tab:!selected:hover { background: $hover; color: $text; }
+QTabBar#documentTabs::tab { background: transparent; border: 1px solid transparent;
+                           border-radius: 5px; color: $muted; padding: 4px 9px; }
+QTabBar#documentTabs::tab:selected { background: $surface; border-color: $border;
+                                    color: $text; font-weight: bold; }
+QTabBar#documentTabs::tab:!selected:hover { background: $soft; }
+QTableView, QTreeView, QPlainTextEdit, QTextEdit {
+    background: $surface; alternate-background-color: $alt; color: $text;
+    border: 1px solid $border; gridline-color: $band;
+    selection-background-color: $selected; selection-color: $text;
+}
+QTabWidget QTableView, QTabWidget QTextEdit { border: none; }
+QHeaderView::section { background: $band; color: $text; border: none;
+                       border-bottom: 1px solid $border;
+                       padding: 6px; font-weight: bold; }
+QTableView::item { padding-left: 3px; padding-right: 3px; }
+QDialog#bondAnalysisDialog QTableView {
+    selection-background-color: #923d12; selection-color: #fff8ec;
+}
+QSplitter::handle { background: $window; }
+QSplitter::handle:hover { background: $hover; }
+QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: $border; }
+QSlider::sub-page:horizontal { background: $accent; border-radius: 2px; }
+QSlider::sub-page:horizontal:disabled { background: $border; }
+QTableView QScrollBar:vertical { border: none; background: $soft; width: 10px; }
+QTableView QScrollBar::handle:vertical { background: $control_border; min-height: 28px; border-radius: 4px; }
+QTableView QScrollBar::handle:vertical:hover { background: $accent; }
+QTableView QScrollBar::add-line:vertical, QTableView QScrollBar::sub-line:vertical { height: 0; }
+QTableView QScrollBar::add-page:vertical, QTableView QScrollBar::sub-page:vertical { background: transparent; }
+QSlider::handle:horizontal { background: $accent; width: 12px; margin: -4px 0;
+                             border-radius: 6px; }
+QSlider::handle:horizontal:disabled { background: $disabled; }
+QFrame#analysisBar { background: $soft; border: 1px solid $border; border-radius: 6px; }
+QLabel#structureExportPreview { background: $band; border: 1px solid $border; }
+QToolTip { background: $surface; color: $text; border: 1px solid $control_border; }
+QMenu::item:disabled { color: $disabled; }
+QToolButton[themeCard="true"] {
+    color: $text; background: $surface; border: 2px solid $border; border-radius: 9px;
+    min-width: 155px; min-height: 101px; padding: 6px;
+}
+QToolButton[themeCard="true"]:hover { background: $hover; border-color: $control_border; }
+QToolButton[themeCard="true"]:checked { background: $selected; border-color: $accent; font-weight: bold; }
+QToolButton[themeCard="true"]:focus { border-style: dashed; border-color: $accent; }

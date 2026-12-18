@@ -10,7 +10,7 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 
 ## 快速开始
 
-1. 登录有仓库访问权限的 GitHub 账号，下载上方的 **Windows 版 ZIP**。仓库默认分支 `main` 存放源码，可运行版本在 [windows-r55](https://github.com/MyLa-357/ChemView/tree/windows-r55)。
+1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [windows-r55](https://github.com/MyLa-357/ChemView/tree/windows-r55)。
 2. 将压缩包完整解压到本地文件夹，保留 `ChemView.exe` 旁的 `_internal` 和 `third-party` 目录。双击 `ChemView.exe` 即可启动，无需另装 Python。
 3. 点击水分子示例，或直接把文件拖到工作台。可在 **View → Language** 切换界面语言。
 
@@ -53,4 +53,4 @@ Copy-Item -LiteralPath 'third-party','THIRD_PARTY_NOTICES.md','发布前核查.m
 
 - Multiwfn 分析需单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。
 - SI 本地提取可离线使用。启用 AI 提取前，将 `SI_API_KEY`、`SI_API_BASE` 和 `SI_MODEL` 配置为环境变量。调用接口会向所选服务发送选中页面的文本。
-- 此私有仓库不包含个人计算文件、另行导入的配体库、本地模型、用户设置或访问密钥。计划对外分发时，请先查阅[发布前核查](发布前核查.md)。
+- 仓库不包含个人计算文件、另行导入的配体库、本地模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。

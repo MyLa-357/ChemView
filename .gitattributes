@@ -1,3 +1,4 @@
 * -text
 _internal/** binary
 *.exe binary
+model/** linguist-vendored

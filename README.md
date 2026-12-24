@@ -2,13 +2,21 @@
 
 **1.0.01**　·　[下载完整 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-1.0.01.zip)　·　[使用说明书](https://github.com/MyLa-357/ChemView/blob/main/output/manual/ChemView_使用说明书.md)　·　[程序源码](https://github.com/MyLa-357/ChemView/tree/main)
 
-1. 完整解压到本机。保留同一目录下的 `ChemView.exe`、`_internal` 和 `third-party`。
+1. 完整解压到本机。保留同一目录下的 `ChemView.exe`、`_internal`、`third-party` 和 `model`。
 2. 双击 `ChemView.exe`，或为它创建桌面快捷方式。不要单独移动 EXE。
 3. 在首页打开水分子示例，或把计算文件拖到窗口。程序内置离线说明书。
 
 如缺少运行库，请安装 [Microsoft Visual C++ v14 x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist/)。桌面程序无需安装 Python。可选的 [SI 命令行工具](SI-CLI/SI-CLI.md) 需要单独的 Python 环境。
 
 > 关键几何参数和轨道结论，务必回到原始输出文件交叉核对，别只信渲染图。
+
+## 示例与模板
+
+打开 [model 文件夹](model/)，将 [HOH.xyz](model/templates/xyz/HOH.xyz)、[benzene.fch](model/benzene.fch) 或 [DA_IRC.out](model/IRC/DA_IRC.out) 拖入工作台，可分别试用结构查看、波函数读取和反应路径分析。
+
+[小分子模板说明](model/templates/README.txt)列出 13 个分子的来源和坐标格式。CIF、POSCAR 和 XSF 中的 25 Å 立方晶胞仅供导入测试。GJF 是未运行的示例输入。
+
+打开结构无需运行示例目录内的脚本或辅助程序。Multiwfn 主程序仍需单独安装，详见[第三方组件说明](THIRD_PARTY_NOTICES.md)。
 
 ## 本次更新
 

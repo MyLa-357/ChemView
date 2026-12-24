@@ -35,7 +35,8 @@ WAVEFUNCTION_FILTER = Message(
 )
 DIALOG_OPTIONS = QFileDialog.Option(0)
 EXECUTABLE_SETTING = "multiwfn/executable"
-MENU_OPTION = re.compile(r"^\s*(-?\d+|[qr])\s+([A-Za-z][A-Za-z-]{2,}\b.*)$")
+MENU_OPTION = re.compile(r"^\s*(-?\d+|[qr])\s+([A-Za-z(][^\r\n]+)$")
+MENU_COLUMN = re.compile(r"\s{2,}(?=(?:-?\d+|[qr])\s+[A-Za-z(])")
 
 
 def existing_executable(value):
@@ -61,9 +62,12 @@ def current_menu(text):
     options = []
     recent = []
     for line in text.splitlines():
-        match = MENU_OPTION.match(line)
-        if match:
-            recent.append(match.groups())
+        if MENU_OPTION.match(line):
+            # Multiwfn prints several independent choices on one console line.
+            for column in MENU_COLUMN.split(line.strip()):
+                match = MENU_OPTION.match(column)
+                if match:
+                    recent.append(match.groups())
         elif line.strip():
             if len(recent) >= 2:
                 options = recent
@@ -112,7 +116,9 @@ class MultiwfnDialog(QDialog):
         self.poll_native.timeout.connect(self.native_status)
 
         bind_text(self, "setWindowTitle", Message("Multiwfn 工作台", "Multiwfn Workbench"))
-        self.resize(1000, 720)
+        self.setWindowFlag(Qt.WindowType.WindowMaximizeButtonHint, True)
+        self.resize(1100, 742)
+        self.auto_input = ""
 
         self.executable = QLineEdit()
         self.input_file = QLineEdit()
@@ -165,19 +171,27 @@ class MultiwfnDialog(QDialog):
         stdin_row.addWidget(self.command, 1)
         stdin_row.addWidget(self.send_btn)
         self.menu_options = QListWidget()
+        self.menu_options.setWordWrap(True)
+        self.menu_options.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.menu_search = QLineEdit()
+        bind_text(self.menu_search, "setPlaceholderText", Message(
+            "按编号或关键词筛选", "Filter by number or keyword"))
+        self.menu_search.setClearButtonEnabled(True)
+        self.menu_search.textChanged.connect(self.filter_menu)
         bind_text(self.menu_options, "setAccessibleName", Message("控制台菜单选项", "Console menu choices"))
         self.menu_options.itemClicked.connect(self.fill_option)
         current_menu_widget = QWidget()
         menu_layout = QVBoxLayout(current_menu_widget)
         menu_layout.setContentsMargins(6, 0, 0, 0)
         menu_layout.addWidget(label(Message("点击菜单项填入命令", "Click a menu choice to fill the command")))
+        menu_layout.addWidget(self.menu_search)
         menu_layout.addWidget(self.menu_options)
         console_splitter = QSplitter(Qt.Orientation.Horizontal)
         console_splitter.addWidget(self.console)
         console_splitter.addWidget(current_menu_widget)
         console_splitter.setStretchFactor(0, 3)
         console_splitter.setStretchFactor(1, 1)
-        console_splitter.setSizes([680, 265])
+        console_splitter.setSizes([675, 360])
         console_page = QWidget()
         console_layout = QVBoxLayout(console_page)
         console_layout.addWidget(console_splitter, 1)
@@ -229,13 +243,60 @@ class MultiwfnDialog(QDialog):
         for button in (self.live_btn, self.topology_btn, topology_view, self.batch_btn, self.native_btn, self.stop_btn):
             run_row.addWidget(button)
         run_row.addStretch(1)
-        layout = QVBoxLayout(self)
+        from chemview_quick_ui import QuickAnalysis
+        root = QVBoxLayout(self)
+        root.setContentsMargins(12, 12, 12, 12)
+        self.modes = QTabWidget()
+        root.addWidget(self.modes)
+        self.quick = QuickAnalysis(main, parent=self.modes)
+        self.manual = QWidget()
+        add_tab(self.modes, self.quick, Message("一键分析", "Quick Analysis"))
+        add_tab(self.modes, self.manual, Message("手动分析", "Manual Analysis"))
+        self.quick.busy_changed.connect(self.quick_running)
+        self.quick.executable_changed.connect(self.executable.setText)
+        self.executable.textChanged.connect(self.sync_executable)
+        if self.executable.text():
+            self.sync_executable(self.executable.text())
+        else:
+            self.executable.setText(self.quick.tools["mw"])
+        self.modes.currentChanged.connect(self.mode_changed)
+        layout = QVBoxLayout(self.manual)
+        layout.setContentsMargins(14, 14, 14, 12)
+        layout.setSpacing(10)
         layout.addLayout(settings_grid)
         layout.addLayout(config_row)
         layout.addLayout(run_row)
         layout.addWidget(self.tabs, 1)
         layout.addWidget(self.status)
+        for button in self.manual.findChildren(QPushButton):
+            button.setAutoDefault(False)
         self.set_running(False)
+
+    def sync_executable(self, path):
+        self.quick.tools["mw"] = path
+
+    def quick_running(self, active):
+        title = (Message("一键分析 · 运行中", "Quick Analysis · Running") if active
+                 else Message("一键分析", "Quick Analysis"))
+        bind_text(self.modes, "setTabText", title, 0)
+
+    def mode_changed(self, index):
+        if index == 1:
+            files = self.quick.paths[self.quick.group]
+            row = self.quick.list.currentRow()
+            if not self.quick.roles and len(files) == 1 and row < 0:
+                row = 0
+            self.use_current_input(files[row] if 0 <= row < len(files) else self.main.path)
+        elif self.quick.stack.currentIndex() == 1:
+            QTimer.singleShot(0, self.quick.preview)
+
+    def prepare(self, path, quick=None, manual=False):
+        self.use_current_input(path)
+        self.quick.follow_document(path, quick)
+        if manual:
+            self.modes.setCurrentWidget(self.manual)
+        elif quick:
+            self.modes.setCurrentWidget(self.quick)
 
     def saved_executable(self):
         self.settings.sync()
@@ -253,10 +314,13 @@ class MultiwfnDialog(QDialog):
         bind_text(self.executable_button, "setText", caption)
 
     def use_current_input(self, path):
-        if not self.input_file.text() and path and Path(path).suffix.lower() in {
+        if self.is_running() or self.input_file.text() not in ("", self.auto_input):
+            return
+        if path and Path(path).suffix.lower() in {
             ".fch", ".fchk", ".wfn", ".wfx", ".xyz", ".molden", ".mwfn", ".cub", ".cube",
         }:
-            self.input_file.setText(str(path))
+            self.auto_input = str(path)
+            self.input_file.setText(self.auto_input)
 
     def notify(self, message):
         bind_text(self.status, "setText", message)
@@ -283,6 +347,7 @@ class MultiwfnDialog(QDialog):
         path, _ = QFileDialog.getOpenFileName(self, display(Message("选择 Multiwfn 输入", "Select Multiwfn Input")),
                                               self.input_file.text(), display(WAVEFUNCTION_FILTER), options=DIALOG_OPTIONS)
         if path:
+            self.auto_input = ""
             self.input_file.setText(path)
 
     def choose_output_root(self):
@@ -327,6 +392,7 @@ class MultiwfnDialog(QDialog):
             args.extend(("-nt", str(self.threads.value())))
         env = multiwfn_environment(exe)
         self.console.clear()
+        self.menu_search.clear()
         self.console_tail = ""
         self.listed_menu = []
         self.menu_options.clear()
@@ -391,6 +457,9 @@ class MultiwfnDialog(QDialog):
         return self.native is not None or self.process.state() != QProcess.ProcessState.NotRunning
 
     def set_running(self, active, *, interactive=False):
+        title = (Message("手动分析 · 运行中", "Manual Analysis · Running") if active
+                 else Message("手动分析", "Manual Analysis"))
+        bind_text(self.modes, "setTabText", title, 1)
         for widget in (self.live_btn, self.topology_btn, self.batch_btn, self.threads):
             widget.setEnabled(not active)
         self.native_btn.setEnabled(not active and sys.platform == "win32")
@@ -420,11 +489,21 @@ class MultiwfnDialog(QDialog):
                 options = current_menu(self.console_tail)
                 if options != self.listed_menu:
                     self.listed_menu = options
+                    self.menu_search.clear()
                     self.menu_options.clear()
                     for option, description in options:
                         item = QListWidgetItem(f"{option}  {description}")
                         item.setData(Qt.ItemDataRole.UserRole, option)
+                        item.setToolTip(description)
                         self.menu_options.addItem(item)
+
+    def filter_menu(self, text):
+        query = text.strip().casefold()
+        numeric = re.fullmatch(r"-?\d+", query)
+        for row in range(self.menu_options.count()):
+            item = self.menu_options.item(row)
+            option = item.data(Qt.ItemDataRole.UserRole)
+            item.setHidden(option != query if numeric else query not in item.text().casefold())
 
     def fill_option(self, item):
         if self.command.isEnabled():
@@ -504,18 +583,28 @@ class MultiwfnDialog(QDialog):
             self.process.kill()
 
     def allow_app_close(self):
-        if not self.is_running():
+        if not self.is_running() and not self.quick.busy:
             return True
         answer = QMessageBox.question(
-            self, display(Message("Multiwfn 正在运行", "Multiwfn is running")),
-            display(Message("停止当前运行并关闭 ChemView？", "Stop the current run and close ChemView?")),
+            self.main, display(Message("工作台正在分析", "Analysis in progress")),
+            display(Message("停止工作台中正在运行的分析并关闭 ChemView？", "Stop all running workbench analyses and close ChemView?")),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Cancel)
         if answer == QMessageBox.StandardButton.Yes:
-            self.stop()
+            if self.quick.busy:
+                self.quick.stop()
+            if self.is_running():
+                self.stop()
             if self.process.state() != QProcess.ProcessState.NotRunning:
                 self.process.waitForFinished(1500)
-            return True
+            if self.quick.busy and not self.quick.job.waitForFinished(1500):
+                self.modes.setCurrentWidget(self.quick)
+                self.show()
+                self.raise_()
+                self.quick.status.setText(display(Message("正在停止分析，请在停止后关闭软件。",
+                                                          "Stopping analysis. Close ChemView when it finishes.")))
+                return False
+            return self.process.state() == QProcess.ProcessState.NotRunning
         return False
 
     def show_files(self, directory):

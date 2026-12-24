@@ -5,13 +5,14 @@ from pathlib import Path
 import re
 from string import Template
 
-from PySide6.QtCore import QIODevice, QRectF, QSaveFile, QSize, QStandardPaths, Qt, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPalette, QPixmap
+from PySide6.QtCore import QDir, QIODevice, QRectF, QSaveFile, QSize, QStandardPaths, Qt, Signal
+from PySide6.QtGui import QColor, QIcon, QImage, QImageReader, QPainter, QPainterPath, QPalette, QPen, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QColorDialog, QDialog, QDialogButtonBox, QFileDialog,
-    QGridLayout, QHBoxLayout, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget,
+    QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QToolButton, QVBoxLayout, QWidget,
 )
 
+from chemview_feedback import enable_button_feedback
 from chemview_i18n import Message, bind_text, display, text_widget
 
 
@@ -26,6 +27,7 @@ CUSTOM = Message("自定义", "Custom")
 IMAGE = Message("图片皮肤", "Image Skin")
 CUSTOM_COLOR = "#754ca2"
 SKIN_IMAGE_PROPERTY = "chemviewSkinImage"
+THEME_KEY_PROPERTY = "chemviewThemeKey"
 STYLESHEET = Template(Path(__file__).with_name("chemview_theme.qss").read_text(encoding="utf-8"))
 IMAGE_STYLES = Template("""
 QMainWindow#chemviewWindow QMenuBar, QMainWindow#chemviewWindow QToolBar,
@@ -43,6 +45,14 @@ QMainWindow#chemviewWindow QWidget#viewportEmpty { background: rgba($viewport_rg
 QMainWindow#chemviewWindow QSplitter::handle { background: transparent; }
 QMainWindow#chemviewWindow QSplitter::handle:hover { background: $hover; }
 """)
+
+
+def theme_caption(key):
+    return Message("计算化学工作台", "COMPUTATIONAL CHEMISTRY")
+
+
+def toolbar_mark(theme_key):
+    return QIcon(str(Path(__file__).with_name("chemview_1024.png"))).pixmap(32, 32)
 
 
 def image_storage_path():
@@ -85,6 +95,7 @@ class ThemePreferences:
     custom_dark: bool = False
     image: QImage | None = None
     image_dark: bool = False
+    click_effects: bool = True
 
     @property
     def active_image(self):
@@ -103,7 +114,8 @@ class ThemePreferences:
             image = None
         valid = key in PRESETS or key == "custom" or (key == "image" and image is not None)
         return cls(key if valid else "white",
-                   color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else CUSTOM_COLOR, dark, image, image_dark)
+                   color if re.fullmatch(r"#[0-9a-fA-F]{6}", color) else CUSTOM_COLOR, dark, image, image_dark,
+                   settings.value("ui/click_effects", True, type=bool))
 
     def save(self, settings, previous=None):
         if self.image is not None and (previous is None or self.image is not previous.image):
@@ -112,6 +124,7 @@ class ThemePreferences:
         settings.setValue("ui/theme_color", self.custom_color)
         settings.setValue("ui/theme_dark", self.custom_dark)
         settings.setValue("ui/theme_image_dark", self.image_dark)
+        settings.setValue("ui/click_effects", self.click_effects)
         settings.sync()
 
     def colors(self, key=None):
@@ -122,7 +135,8 @@ class ThemePreferences:
                       if hue >= 0 and saturation > .15 else "#557896")
             return color_scheme(accent, self.image_dark)
         _, accent, dark = PRESETS.get(key, (CUSTOM, self.custom_color, self.custom_dark))
-        return color_scheme(accent, dark, neutral=(key == "white"))
+        colors = color_scheme(accent, dark, neutral=(key == "white"))
+        return colors
 
 
 def mix(base, color, amount):
@@ -185,16 +199,22 @@ def color_scheme(hue, dark, *, neutral=False):
         "control_border": blend(.44 if dark else .32),
         "hover": blend(.23 if dark else .12),
         "selected": mix(surface, accent, .26 if dark else .15),
+        "pressed": mix(surface, accent, .36 if dark else .24),
         "accent": accent,
         "accent_hover": mix(accent, white if on_accent == black else black, .13),
+        "accent_pressed": mix(accent, white if on_accent == black else black, .27),
         "on_accent": on_accent,
         "viewport": QColor("#303844") if dark else blend(.052),
     }
 
 
 def apply_theme(app, preferences=ThemePreferences()):
-    if app.style().objectName().lower() != "fusion":
-        app.setStyle("Fusion")
+    # Once QSS is installed Qt wraps Fusion in an unnamed proxy. Replacing the
+    # style again during a button event can invalidate the active proxy.
+    if app.property(THEME_KEY_PROPERTY) is None:
+        QDir.setSearchPaths("chemview", [str(Path(__file__).resolve().parent)])
+        if app.style().objectName().lower() != "fusion":
+            app.setStyle("Fusion")
     colors = preferences.colors()
     palette = QPalette(app.style().standardPalette())
     roles = QPalette.ColorRole
@@ -212,6 +232,8 @@ def apply_theme(app, preferences=ThemePreferences()):
     for role in (roles.WindowText, roles.Text, roles.ButtonText):
         palette.setColor(QPalette.ColorGroup.Disabled, role, colors["disabled"])
     app.setPalette(palette)
+    app.setProperty(THEME_KEY_PROPERTY, preferences.key)
+    app.setProperty("chemviewClickEffects", preferences.click_effects)
     app.setProperty("chemviewViewport", colors["viewport"])
     image = preferences.active_image
     app.setProperty(SKIN_IMAGE_PROPERTY, image)
@@ -267,7 +289,12 @@ def image_icon(image):
     pixmap.setDevicePixelRatio(2)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
-    paint_cover(painter, QRectF(0, 0, 144, 78), image)
+    frame = QRectF(0, 0, 144, 78)
+    clip = QPainterPath()
+    clip.addRoundedRect(frame, 7, 7)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setClipPath(clip)
+    paint_cover(painter, frame, image)
     painter.end()
     return QIcon(pixmap)
 
@@ -282,6 +309,9 @@ class ThemeDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 16)
         layout.setSpacing(12)
+        heading = text_widget(QLabel, Message("选择皮肤", "Choose a theme"))
+        heading.setProperty("role", "heading")
+        layout.addWidget(heading)
         cards = QGridLayout()
         cards.setSpacing(8)
         self.group = QButtonGroup(self)
@@ -296,7 +326,10 @@ class ThemeDialog(QDialog):
             button.setIconSize(QSize(144, 78))
             button.setCheckable(True)
             button.setChecked(preferences.key == key)
-            button.setIcon(image_icon(preferences.image) if key == "image" and preferences.image is not None
+            art = None
+            if key == "image":
+                art = preferences.image
+            button.setIcon(image_icon(art) if art is not None and not art.isNull()
                            else preview_icon(preferences.colors(key)))
             bind_text(button, "setAccessibleName", label)
             button.clicked.connect(lambda checked, name=key: self.update_preview(key=name))
@@ -304,6 +337,7 @@ class ThemeDialog(QDialog):
             self.cards[key] = button
             cards.addWidget(button, index // 4, index % 4)
         layout.addLayout(cards)
+        self.group.checkedButton().setFocus()
 
         self.custom_controls = QWidget()
         custom_layout = QHBoxLayout(self.custom_controls)
@@ -339,7 +373,16 @@ class ThemeDialog(QDialog):
         self.apply_button.setProperty("primary", True)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        bind_text(buttons.button(QDialogButtonBox.StandardButton.Cancel), "setText", Message("取消", "Cancel"))
+        self.click_effects = text_widget(QCheckBox, Message("按钮点击动效", "Button click effects"))
+        self.click_effects.setChecked(preferences.click_effects)
+        self.click_effects.toggled.connect(lambda checked: self.update_preview(click_effects=checked))
+        footer = QHBoxLayout()
+        footer.addWidget(self.click_effects)
+        footer.addStretch()
+        footer.addWidget(buttons)
+        layout.addLayout(footer)
+        enable_button_feedback(self)
 
     def choose_color(self):
         color = QColorDialog.getColor(QColor(self.preferences.custom_color), self,

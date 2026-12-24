@@ -25,7 +25,7 @@ from PySide6.QtWidgets import QApplication, QComboBox, QHeaderView, QRubberBand,
 CHINESE_UI_FONT_FAMILY = 'Source Han Serif CN'
 CHINESE_UI_FONT_FILE = 'SourceHanSerifCN-Regular.otf'
 ENGLISH_UI_FONT_FAMILY = 'Times New Roman'
-DEFAULT_UI_FONT_SIZE = 10
+DEFAULT_UI_FONT_SIZE = 11
 UI_FONT_FAMILY = CHINESE_UI_FONT_FAMILY
 UI_FONT_SIZE = DEFAULT_UI_FONT_SIZE
 

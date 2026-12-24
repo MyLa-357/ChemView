@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChemView · 一键分析 | Quick Analysis</title>
+<style>
+body{margin:0;background:#f1f5f8;color:#183244;font:16px/1.75 "Segoe UI","Microsoft YaHei",sans-serif}main{max-width:1040px;margin:auto;padding:32px 5% 64px}header{border-top:5px solid #08778a;padding:20px 0 12px}
+h1,h2{line-height:1.3;margin:16px 0}h1{font-size:32px}h2{font-size:21px}b,a,th{color:#006373}small{letter-spacing:.09em}a{float:right}
+p{margin:8px 0 15px}section{background:white;padding:18px 26px;margin:18px 0;border:1px solid #d7e4eb;border-radius:12px}aside{border-left:4px solid #b66618;padding:12px 18px;color:#783b09;background:#fff3df}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:15px}th,td{padding:11px 12px;border-bottom:1px solid #dfe8ee;vertical-align:top}th{background:#e9f5f6}td:first-child{font-weight:bold;width:19%}td:nth-child(2){width:28%}tr:last-child td{border-bottom:none}
+code{color:#125b6b;overflow-wrap:anywhere}details{margin-top:16px}summary{cursor:pointer;color:#006373;font-weight:bold}@media print{body{background:white}section{break-inside:avoid}a{display:none}}
+</style>
+<main><header id="zh"><small>CHEMVIEW &nbsp; / &nbsp; 1.0.01</small><a href="#en">English ↓</a><h1>一键分析</h1>
+从「工具 → Multiwfn 工作台 → 一键分析」进入。轨道页的「一键出图」可直接打开第 7 项。</header>
+<aside>关键几何参数和轨道结论，务必回到原始输出文件交叉核对，别只信渲染图。</aside>
+<section><h2>第一次使用</h2>
+<p>要自行选择分析功能，切换到「手动分析」。选择输入文件后点「启动交互菜单」，按编号或英文关键词筛选菜单，单击项目填入命令，回车发送。也可直接运行命令脚本。两页共用 Multiwfn 程序路径，切换时保留任务和结果。</p>
+<ol><li>在左侧选分析类型。拖入文件，或用「已打开文件」加入匹配的文档。先保存编辑中的文件。双击可换文件，↑ ↓ 可调整顺序。</li>
+<li>用「外部程序设置」指定本机程序。已有 FCH / FCHK 时无需转换。二进制 CHK 使用 Gaussian 的 <code>formchk.exe</code>，波函数分析使用 <code>Multiwfn.exe</code>。设置保存在本机。</li>
+<li>选一个可写目录，点「开始分析」。每次运行都会新建目录。结果页可切换图片、查看数据表或打开完整报告。分析只读取现有计算结果，不会自动提交 Gaussian 任务。</li></ol>
+<p>想先试试光谱，可以选择「IR / Raman 光谱」，从安装目录的 <code>model/spectra</code> 加入 <code>2-methyloxirane_Raman.out</code>。这项无需外部程序。</p></section>
+<section><h2>输入与结果</h2>
+<p>下表中的“波函数”指 Gaussian FCH / FCHK 或可由 formchk 转换的 CHK。请使用同一计算步骤对应的文件。支持批量添加，四点法和三态 Fukui 每次分析一组。</p>
+<table><thead><tr><th>分析</th><th>输入</th><th>如何查看</th></tr></thead><tbody>
+<tr><td>01　重组能</td><td>4 份 LOG / OUT 或 4 份波函数</td><td>依次加入 A@A、B@A、B@B、A@B。@ 左侧是电荷态，右侧是几何。A 和 B 相差一个电子。读取 SCF 电子能，给出两个弛豫分量和总内重组能。需人工核实优化、溶剂模型和电子态。</td></tr>
+<tr><td>02　UV-Vis</td><td>Gaussian TD 的 LOG / OUT</td><td>取最后一组跃迁，用振子强度在能量轴上高斯展宽，默认半峰全宽 0.30 eV。显示波长谱和跃迁表。</td></tr>
+<tr><td>03　静电势定量</td><td>波函数 + Multiwfn</td><td>在 0.001 e/bohr³ 等密度面上给出极值、面积、方差和 MPI 等指标。坐标单位为 Å。定量数值以表格和日志为准。</td></tr>
+<tr><td>04　反应位点</td><td>一份波函数，或三份同构型波函数 + Multiwfn</td><td>单文件按表面极值筛选。三态模式按电子数 N、N+1、N−1 排列，总电荷为 q、q−1、q+1。还支持 WFN / WFX。比较 Hirshfeld 电荷差分，f⁺ 大提示易受亲核进攻，f⁻ 大提示易受亲电进攻。位点排序不代表反应能垒。</td></tr>
+<tr><td>05　IR / Raman</td><td>频率 LOG / OUT</td><td>默认缩放 1.0，半峰全宽 12 cm⁻¹。虚频只进表格。Raman 展示活性展宽，未换算为特定激光波长和温度下的实测强度。缺失项目会标明。</td></tr>
+<tr><td>06　分子平面性</td><td>结构、日志或波函数</td><td>按末帧重原子、全部原子或自定义范围（如 1-6,9）拟合。MPP 为偏离平面的均方根，SDP 为有符号距离的极差。比较时至少选择四个原子。</td></tr>
+<tr><td>07　轨道图与能级</td><td>波函数，画轨道需 Multiwfn</td><td>默认 H,L 表示 HOMO、LUMO。可输入 H-1,H,L,L+1 或编号。默认等值面 0.02。非限制性轨道分 α、β 展示。取消「生成轨道图」只导出能级与数据。轨道能差不能直接当作光学带隙。</td></tr>
+<tr><td>08　静电势着色图</td><td>波函数 + Multiwfn</td><td>等密度面为 0.001 e/bohr³。负红正蓝，默认色标 ±40 kcal/mol。不同分子比较时应使用相同色标和网格设置。</td></tr>
+</tbody></table></section>
+<section><h2>图片与结果目录</h2>
+<p>轨道和静电势图可沿用工作台旋转角度，自动适配画幅。可选 1920、3840 或 5760 px 画布，写入 600 dpi。裁边和附加色标会改变最终尺寸。高精度网格和批量保留 Cube 会增加耗时和磁盘占用。</p>
+<p>勾选「保留 Cube 与 VMD 场景」后，可在单张图的预览下点「用 VMD 查看」。选配 VMD 和 Tachyon 后还可勾选额外渲染。若外部渲染失败，可继续查看 ChemView 原图。</p>
+<p><code>index.html</code> 是离线报告，<code>results.json</code> 记录状态、路径、文件指纹和参数，CSV 保存数据。共享前注意 JSON 含本机路径。请将报告与子目录放在一起。失败时查看对应子目录下的日志或 <code>diagnostic.txt</code>。</p></section>
+<header id="en"><a href="#zh">中文 ↑</a><h1>Quick Analysis</h1>Tools → Multiwfn Workbench → Quick Analysis &nbsp; / &nbsp; Orbitals → Batch Figures</header>
+<p>For custom tasks, select Manual Analysis, choose an input file and start the interactive menu. Filter by number or keyword, click a choice and press Enter to send it. Both tabs share the executable path and retain their sessions.</p>
+<section><h2>Run an analysis</h2><p>Select a task, add saved files or drag them in, check the order and choose a writable output folder. Click <b>Run analysis</b>. The viewer reads existing results and never submits Gaussian jobs. Always verify geometry and orbital conclusions against the original output.</p>
+<p>Set paths under <b>External programs</b>. Gaussian formchk converts binary CHK to FCHK. The term “wavefunction” below covers FCH, FCHK and convertible CHK. Multiwfn supplies grid, surface and population data. VMD and Tachyon are optional. Keeping cubes enables the interactive VMD scene.</p>
+<table><tr><th>Analysis</th><th>Inputs</th><th>Interpretation</th></tr>
+<tr><td>Reorganization</td><td>Four Gaussian logs or four wavefunctions</td><td>Use A@A, B@A, B@B, A@B. State precedes @, geometry follows. States differ by one electron. Check optimizations, solvent and electronic state. Uses SCF energies.</td></tr>
+<tr><td>UV-Vis</td><td>TD LOG / OUT</td><td>Last transition set. Oscillator strengths with Gaussian broadening in energy.</td></tr>
+<tr><td>ESP statistics</td><td>Wavefunction + Multiwfn</td><td>Surface at 0.001 e/bohr³, extrema, areas, variance and polarity index.</td></tr>
+<tr><td>Reactive sites</td><td>One or three wavefunctions + Multiwfn</td><td>ESP screening or Hirshfeld differences in electron order N, N+1, N−1 at one geometry. Charges q, q−1, q+1. WFN / WFX also supported for Fukui. These rankings do not establish barriers.</td></tr>
+<tr><td>IR / Raman</td><td>Frequency LOG / OUT</td><td>Imaginary modes are excluded from broadening. Raman curves use activities without laser or temperature correction.</td></tr>
+<tr><td>Planarity</td><td>Structure, log or wavefunction</td><td>Fit the last structure. Select at least four atoms for meaningful RMS deviation and distance range.</td></tr>
+<tr><td>Orbitals</td><td>Wavefunction</td><td>H-1,H,L,L+1 or numeric IDs. Separate spin channels. Multiwfn is only needed for rendering. Orbital gaps are not optical gaps.</td></tr>
+<tr><td>ESP surface</td><td>Wavefunction + Multiwfn</td><td>Red negative, blue positive. Compare using consistent grid and color limits.</td></tr></table>
+<p>Each run has a new folder with an offline HTML report, CSV tables and JSON metadata including local paths. Keep subfolders with the report. Large grids and cubes require extra memory and storage. Review partial results and diagnostic logs.</p></section></main></html>

@@ -41,8 +41,11 @@ class OrbitalColors:
 
 def surface_mesh(triangles, grid, origin, steps):
     """Get outward vertex normals from the scalar field on the original isosurface."""
-    vertices = np.asarray([triangle for triangle, _ in triangles])
-    phases = np.asarray([sign for _, sign in triangles], dtype=np.int8)
+    if hasattr(triangles, "vertices") and hasattr(triangles, "phases"):
+        vertices, phases = triangles.vertices, triangles.phases
+    else:
+        vertices = np.asarray([triangle for triangle, _ in triangles])
+        phases = np.asarray([sign for _, sign in triangles], dtype=np.int8)
     positions = vertices.reshape(-1, 3)
     xyz_gradients = np.gradient(grid, axis=(2, 1, 0))
     gradients = np.column_stack([

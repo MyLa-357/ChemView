@@ -1,14 +1,14 @@
-"""Browse structures and parameters for the bundled Sc N/O/P/S ligand library."""
+"""Structure and import page of the rare-earth ligand library."""
 
 from pathlib import Path
 import sqlite3
 import zlib
 
-from PySide6.QtCore import QSignalBlocker, QStandardPaths, QThread, Qt, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, QStandardPaths, QThread, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QInputDialog, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QInputDialog, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
 from chemview_i18n import Message, add_item, bind_text, display, error_text, text_widget
@@ -21,7 +21,7 @@ TMQMG_LIBRARY_FILE = "tmQMg-L.sqlite3"
 TMQMG_SOURCE = "tmqmg-l"
 TMQMG_PREFIX = TMQMG_SOURCE + ":"
 SC_SCREEN_DOI = "10.1021/jacsau.5c00242"
-LIBRARY_TITLE = Message("配体库", "Ligand Library")
+LIBRARY_TITLE = Message("稀土配体库 · 结构与导入", "Rare Earth Ligand Library · Structures and Import")
 REVIEW = Message("需复核", "Review")
 IN_RANGE = Message("范围内", "In Range")
 SOURCES = {
@@ -80,9 +80,48 @@ class LibraryImport(QThread):
             self.error = exc
 
 
+class CatalogModel(QAbstractTableModel):
+    """Keep source IDs separate and materialize only the visible table cells."""
+    def __init__(self, table, headers):
+        super().__init__(table)
+        self.headers = headers
+        self.rows = []
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def columnCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.headers)
+
+    def headerData(self, section, orientation, role):
+        if role == Qt.ItemDataRole.DisplayRole and orientation == Qt.Orientation.Horizontal:
+            return display(self.headers[section])
+        return None
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        if not index.isValid() or index.row() >= len(self.rows):
+            return None
+        row, col = self.rows[index.row()], index.column()
+        if role == ROW_ID:
+            return row["id"]
+        if role == Qt.ItemDataRole.ForegroundRole and col == 3 and row["issue_count"]:
+            return QColor(status_color(self.parent()))
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            audit = (Message("未复核", "Not Audited") if row["issue_count"] is None else
+                     REVIEW if row["issue_count"] else IN_RANGE)
+            return display((row["name"], row["donor"] or "—", row["formula"], audit,
+                            SOURCES.get(row["source"], row["source"]))[col])
+        return None
+
+    def replace(self, rows):
+        self.beginResetModel()
+        self.rows = rows
+        self.endResetModel()
+
+
 def catalog_table(headers):
-    table = QTableWidget(0, len(headers))
-    bind_text(table, "setHorizontalHeaderLabels", headers)
+    table = QTableView()
+    table.setModel(CatalogModel(table, headers))
     table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -92,15 +131,10 @@ def catalog_table(headers):
     return table
 
 
-def set_row(table, index, values, accent=()):
-    for col, value in enumerate(values):
-        item = QTableWidgetItem(display(value))
-        if col in accent:
-            item.setForeground(QColor(status_color(table)))
-        table.setItem(index, col, item)
+class LigandLibraryPanel(QWidget):
+    structure_requested = Signal(object, object, str)
+    external_requested = Signal(list)
 
-
-class LigandLibraryDialog(QDialog):
     def __init__(self, parent, db, preview, parse_structure, personal_path=None):
         super().__init__(parent)
         self.db = db
@@ -110,7 +144,6 @@ class LigandLibraryDialog(QDialog):
         self.tmqmg_path = personal_path.with_name(TMQMG_LIBRARY_FILE) if personal_path is not None else None
         self.import_worker = None
         self.record = None
-        self.external_paths = []
         self.structure_text = ""
         self.structure_data = None
         self.bundled_records = db.execute("""
@@ -119,7 +152,6 @@ class LigandLibraryDialog(QDialog):
         """, (SC_SCREEN_DOI,)).fetchall()
         self.records = []
         bind_text(self, "setWindowTitle", LIBRARY_TITLE)
-        self.resize(1160, 650)
         layout = QVBoxLayout(self)
 
         filters = QHBoxLayout()
@@ -229,20 +261,17 @@ class LigandLibraryDialog(QDialog):
         footer.addWidget(self.import_btn)
         self.open_btn = text_widget(QPushButton, Message("在工作台打开", "Open in Workbench"))
         self.open_btn.setProperty("primary", True)
-        self.open_btn.setDefault(True)
+        self.open_btn.setAutoDefault(False)
         self.open_btn.clicked.connect(self.open_selected)
         footer.addWidget(self.open_btn)
-        close = text_widget(QPushButton, Message("关闭", "Close"))
-        close.clicked.connect(self.reject)
-        footer.addWidget(close)
         layout.addLayout(footer)
 
         self.query.textChanged.connect(self.filter_rows)
         self.source.currentIndexChanged.connect(self.filter_rows)
         self.donor.currentIndexChanged.connect(self.filter_rows)
         self.review_only.toggled.connect(self.filter_rows)
-        self.ligands.currentCellChanged.connect(self.show_ligand)
-        self.ligands.cellDoubleClicked.connect(self.open_selected)
+        self.ligands.selectionModel().currentRowChanged.connect(self.show_ligand)
+        self.ligands.doubleClicked.connect(self.open_selected)
         self.reload_records()
         self.filter_rows()
 
@@ -271,28 +300,25 @@ class LigandLibraryDialog(QDialog):
                      or ('filename' in row.keys() and term in row['filename'].casefold())
                      or smiles_query in row['smiles'])]
         previous = self.current_id() if selection is None else selection
-        selected = 0
-        with QSignalBlocker(self.ligands):
-            self.ligands.setRowCount(len(rows))
-            for index, row in enumerate(rows):
-                flagged = bool(row['issue_count'])
-                status = Message("未复核", "Not Audited") if row['issue_count'] is None else REVIEW if flagged else IN_RANGE
-                set_row(self.ligands, index, (row['name'], row['donor'] or "—", row['formula'], status, SOURCES[row['source']]),
-                        (3,) if flagged else ())
-                item = self.ligands.item(index, 0)
-                item.setData(ROW_ID, row['id'])
-                if row['id'] == previous:
-                    selected = index
+        selected = next((i for i, row in enumerate(rows) if row['id'] == previous), 0)
+        model = self.ligands.model()
+        with QSignalBlocker(self.ligands.selectionModel()):
+            model.replace(rows)
             if rows:
-                self.ligands.setCurrentCell(selected, 0)
-                self.ligands.scrollToItem(self.ligands.item(selected, 0))
+                index = model.index(selected, 0)
+                self.ligands.setCurrentIndex(index)
+                self.ligands.scrollTo(index)
         bind_text(self.count, "setText", Message("显示 %s / %s 个配体", "%s / %s ligands shown") %
                   (f"{len(rows):,}", f"{len(self.records):,}"))
         self.show_ligand()
 
     def current_id(self):
-        item = self.ligands.item(self.ligands.currentRow(), 0)
-        return item.data(ROW_ID) if item is not None else None
+        return self.ligands.currentIndex().data(ROW_ID)
+
+    def refresh_language(self):
+        model = self.ligands.model()
+        model.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, model.columnCount()-1)
+        self.ligands.viewport().update()
 
     def show_ligand(self, *_):
         ligand_id = self.current_id()
@@ -368,8 +394,7 @@ class LigandLibraryDialog(QDialog):
         paths, _ = QFileDialog.getOpenFileNames(self, display(OPEN_EXTERNAL_STRUCTURE), directory,
                                               display(EXTERNAL_STRUCTURE_FILTER))
         if paths:
-            self.external_paths = paths
-            self.accept()
+            self.external_requested.emit(paths)
 
     def start_import(self):
         directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
@@ -414,10 +439,6 @@ class LigandLibraryDialog(QDialog):
         else:
             QMessageBox.information(self, display(IMPORT_TITLE), result)
 
-    def done(self, result):
-        if self.import_worker is None:
-            super().done(result)
-
     def open_selected(self, *_):
         if self.record is not None:
-            self.accept()
+            self.structure_requested.emit(self.record, self.structure_data, self.structure_text)

@@ -21,10 +21,31 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 ## 工作台功能
 
 - **结构查看**　多文件切换、原子标签、氢原子显隐、固定测量、结构叠合与视图保存。
-- **结果分析**　能量和收敛曲线、振动动画、IRC 路径、轨道与体数据可视化。
+- **结果分析**　能量和收敛曲线、振动动画、IRC 路径、轨道与体数据可视化。连续拖动等值面滑块时，程序保留最新设置，在后台更新网格。导出使用最后选定的数值。
+- **Multiwfn 工作台**　在「工具 → Multiwfn 工作台」中切换「一键分析」与「手动分析」。手动模式可以按编号或关键词筛选菜单，切换时保留任务和输入文件。
 - **晶体与材料**　读取 CIF、VASP、XSF 和含内嵌结构数据的 VESTA 文件。
 - **结构助手**　可从文本型 SI 中本地提取坐标。经校验和人工确认后导出 XYZ、Gaussian 输入文件或 Slurm 脚本。
-- **配体检索**　附带 tmcinvdes·配体初筛库，包含 2,086 条记录。
+- **配体检索**　从主界面「稀土数据库 → 稀土配体库 · 结构与导入」进入。附带 tmcinvdes·配体初筛库的 2,086 条记录，支持搜索、三维预览和批量导入。
+
+## 一键分析
+
+![Multiwfn 工作台中的八项分析和手动分析入口](docs/analysis.png)
+
+| 任务 | 所需输入 |
+|---|---|
+| 重组能 | 两个电荷态在两种几何构型下的四份单点能结果 |
+| UV-Vis、IR / Raman | 包含对应激发态或振动信息的计算输出 |
+| 分子平面性 | 带有原子坐标的结构文件 |
+| 静电势定量、反应位点预测、轨道图与能级、静电势着色图 | 按任务选择波函数文件或多电荷态结果 |
+
+每个任务生成独立的结果目录。打开「完整报告」查看数据、图片和警告。输入要求、外部工具和示例见工作台中的「使用说明」与[说明书第 12 章](output/manual/ChemView_使用说明书.md)。
+
+<details>
+<summary>查看配体库的检索、三维预览和导入界面</summary>
+
+![按编号查询配体与查看结构参数](docs/library.png)
+
+</details>
 
 ## 从源码运行
 
@@ -34,6 +55,7 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 .\.venv\Scripts\python.exe tests\smoke.py
+.\.venv\Scripts\python.exe tests\test_updates.py
 .\.venv\Scripts\python.exe chemview_app.py
 ```
 
@@ -51,6 +73,6 @@ Copy-Item -LiteralPath 'third-party','THIRD_PARTY_NOTICES.md','发布前核查.m
 
 ## 可选功能和数据范围
 
-- Multiwfn 分析需单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。
+- 需要外部分析时单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。转换 CHK 时需要 Gaussian 的 formchk，使用外部光线追踪时还需要 VMD 与 Tachyon。下载包不附带这些程序。
 - SI 本地提取可离线使用。启用 AI 提取前，将 `SI_API_KEY`、`SI_API_BASE` 和 `SI_MODEL` 配置为环境变量。调用接口会向所选服务发送选中页面的文本。
-- 仓库不包含个人计算文件、另行导入的配体库、本地模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。
+- 公开下载包不包含 V5 研究库、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。

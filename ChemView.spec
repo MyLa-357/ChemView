@@ -36,7 +36,8 @@ a = Analysis(
     datas=[(gemmi_license, "gemmi"), (str(project / "Crystal-Notices.txt"), ".")] + [(str(project / name), ".")
            for name in ("periodic-table-pubchem.json", "chemview_en.json", "chemview_1024.png",
                         "chemview_theme.qss", "chemview_ligands.sqlite3", "SourceHanSerifCN-Regular.otf",
-                        "SourceHanSerif-OFL.txt")]
+                        "SourceHanSerif-OFL.txt", "QuickAnalysis.html", "chemview_chevron.svg",
+                        "chemview_close.svg")]
           + [(str(project / "output" / "manual" / "ChemView_使用说明书.html"), ".")]
           + [(str(qt_translations / "qtbase_zh_CN.qm"), ".")] + pdf_licenses,
     hiddenimports=["PySide6.QtSvg"],
@@ -58,7 +59,7 @@ qt_libraries = {"qt6core.dll", "qt6gui.dll", "qt6network.dll", "qt6widgets.dll",
 qt_bindings = {"qtcore.pyd", "qtgui.pyd", "qtnetwork.pyd", "qtwidgets.pyd", "qtsvg.pyd", "pyside6.abi3.dll"}
 qt_platforms = {"qwindows.dll", "qoffscreen.dll"}
 qt_tls = {"qschannelbackend.dll"}
-qt_images = {"qjpeg.dll", "qwebp.dll"}
+qt_images = {"qjpeg.dll", "qwebp.dll", "qsvg.dll"}
 runtime_pattern = r"(?:msvcp|vcruntime)140(?:_[12])?\.dll"
 
 
@@ -84,7 +85,31 @@ def keep_binary(entry):
     return True
 
 
-a.binaries = [entry for entry in a.binaries if keep_binary(entry)]
+def runtime_layout(entries):
+    # A --target build can place Qt DLLs at the root and collect NumPy's
+    # BLAS runtime twice. Use the same package layout as a venv build.
+    from hashlib import sha256
+    selected = {}
+    for dest, src, kind in entries:
+        path = Path(dest)
+        name = path.name.lower()
+        if len(path.parts) == 1 and name.endswith(".dll"):
+            if name in qt_libraries or name == "pyside6.abi3.dll":
+                path = Path("PySide6") / path
+            elif name == "shiboken6.abi3.dll":
+                path = Path("shiboken6") / path
+            elif Path(src).parent.name.lower() == "numpy.libs":
+                path = Path("numpy.libs") / path
+        if path in selected:
+            previous = selected[path][1]
+            if sha256(Path(previous).read_bytes()).digest() != sha256(Path(src).read_bytes()).digest():
+                raise SystemExit(f"Conflicting runtime libraries: {path}")
+            continue
+        selected[path] = (str(path), src, kind)
+    return list(selected.values())
+
+
+a.binaries = runtime_layout(entry for entry in a.binaries if keep_binary(entry))
 a.datas = [entry for entry in a.datas if Path(entry[0]).parts[0].lower() != "pyside6"]
 
 # Store the Qt Python modules beside their compiled extensions so that the

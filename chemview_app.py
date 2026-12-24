@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """ChemView — 日志与分子结构查看编辑器。"""
 from collections import deque
-from contextlib import closing
 from dataclasses import dataclass, field
 from html import escape as html_escape
 from io import TextIOWrapper
@@ -13,6 +12,7 @@ import sqlite3
 import struct
 import sys
 import numpy as np
+import chemview_iso_jobs as iso_jobs
 
 from chemview_i18n import (
     Message, add_action, add_item, add_items, add_menu, add_tab, bind_text,
@@ -41,7 +41,9 @@ import chemview_materials as materials
 import chemview_crystal as crystal
 import chemview_crystal_files as crystal_files
 from chemview_crystal_ui import CrystalDialog, draw_faces
+from chemview_feedback import enable_button_feedback
 from chemview_icons import workbench_icon
+from chemview_welcome import WelcomePane
 import chemview_molecules as molecules
 import chemview_results as result_reader
 import chemview_view_file as view_file
@@ -50,11 +52,14 @@ from chemview_editor import CodeEditor, EditorToolbar
 from chemview_comparison import ComparisonDialog
 from chemview_geometry import atom_signature, coordinate_fields
 from chemview_instance import ApplicationInstance
-from chemview_ligands import LIBRARY_TITLE, LigandLibraryDialog, open_catalog, personal_library_path
+from chemview_ligands import LIBRARY_TITLE, LigandLibraryPanel, open_catalog, personal_library_path
+import chemview_ligand_recognition as ligand_recognition
+from chemview_ligand_ui import LigandRecognitionDialog
 from chemview_periodic_table import PeriodicTableDialog, load_elements
 from chemview_result_views import ResultDialog, ResultsController, color_status_column
 from chemview_theme import (
-    SKIN_IMAGE_PROPERTY, ThemeDialog, ThemePreferences, apply_theme, paint_cover, status_color,
+    SKIN_IMAGE_PROPERTY, THEME_KEY_PROPERTY, ThemeDialog, ThemePreferences, apply_theme,
+    paint_cover, status_color, theme_caption, toolbar_mark,
 )
 from chemview_multiwfn import MultiwfnDialog
 from chemview_orbitals import OrbitalDialog, wavefunction_orbitals
@@ -68,6 +73,7 @@ from chemview_research import (
     ReactionProfileDialog, ThermoSummaryDialog, NciDialog,
     StructureEditorDialog, WorkspaceDialog, ScriptConsoleDialog,
 )
+from chemview_rare_earth import RareEarthDialog
 
 
 KEINSCI_THREAD_URL = "http://bbs.keinsci.com/thread-4829-1-1.html"
@@ -214,6 +220,33 @@ VESTA_COLORS = {
     "Zr": (0, 255, 0),
 }
 
+# ChemCraft-style element colours for the molecular viewport on a black canvas.
+# C/H/N/O are sampled from the ChemCraft reference screenshot supplied by the user:
+#   C base #d500c7 (highlight #ff88f7, shadow #6f0068)
+#   H base #00c2d4 (highlight #4bf0ff, shadow #0d596d)
+#   N base #d67b27 (highlight #ff9e46, shadow #724318)
+#   O base #d52c3a (highlight #ff505e, shadow #741820)
+# Other elements follow the same saturated palette; anything absent falls back to COLORS.
+CHEMCRAFT_COLORS = {
+    "H": "#00c2d4", "C": "#d500c7", "N": "#d67b27", "O": "#d52c3a",
+    "B": "#e8938f", "F": "#63d66b", "Si": "#d9b48a", "P": "#b46ade",
+    "S": "#e2d23c", "Cl": "#3fc53f", "Br": "#a5482a", "I": "#8f4fbf",
+    "Li": "#b48ae0", "Na": "#8f7ae6", "K": "#6f68d8", "Rb": "#5f5ac8", "Cs": "#4f4cb8",
+    "Be": "#7ad8a8", "Mg": "#5fc98f", "Ca": "#4ab877", "Sr": "#3aa768", "Ba": "#2f9a5c",
+    "Sc": "#9fb6c9", "Ti": "#93a9bd", "V": "#a8b6c4", "Cr": "#9aa8c8",
+    "Mn": "#b48ac0", "Fe": "#d08a4a", "Co": "#c27a5a", "Ni": "#6fc2a8",
+    "Cu": "#4aa8d8", "Zn": "#8f9fb0", "Y": "#8fa8bf", "Zr": "#8aa0b8",
+    "La": "#7ab8d8", "Ce": "#8fc8e0", "Nd": "#9fc0e0", "Sm": "#a8b8d8",
+    "Eu": "#b0b0d0", "Gd": "#b8a8c8", "Tb": "#c0a0c0", "Dy": "#c898b8",
+    "Ho": "#d090b0", "Er": "#d888a8", "Tm": "#e080a0", "Yb": "#e87898",
+    "Lu": "#c2ccd4", "Pt": "#d0c8a8", "Au": "#e8c84a", "Hg": "#a8b8c8",
+}
+
+# Distinct, bright colours for ligand outlines on both the black molecule canvas
+# and the light crystal canvas.
+LIGAND_MARK_COLORS = ("#ffd166", "#4cc9f0", "#80ed99", "#f4978e", "#c77dff",
+                      "#ff9f1c", "#43aa8b", "#f15bb5", "#90e0ef")
+
 VIEW_BACKGROUNDS = ((Message("浅蓝"), "#f2f6fc"), (Message("白色"), "#ffffff"), (Message("深色"), "#16243a"))
 MOLECULE_STYLES = (("ball", Message("球棍")), ("stick", Message("棒状")), ("wire", Message("线框")))
 ATOM_LABELS = (
@@ -313,31 +346,6 @@ class StructureDropCard(QFrame):
         event.accept()
         self.filesDropped.emit(paths)
 
-
-class ViewportMark(QWidget):
-    """Draw the ball-and-stick mark used on the structure welcome view."""
-
-    def __init__(self):
-        super().__init__()
-        self.setFixedSize(92, 76)
-
-    def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        palette = self.palette()
-        painter.setBrush(palette.color(QPalette.ColorRole.Highlight))
-        painter.drawRoundedRect(QRectF(8, 0, 76, 76), 16, 16)
-        center, left, right = QPointF(46, 26), QPointF(29, 49), QPointF(63, 49)
-        painter.setPen(QPen(palette.color(QPalette.ColorRole.Accent), 4))
-        painter.drawLine(center, left)
-        painter.drawLine(center, right)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(palette.color(QPalette.ColorRole.Accent))
-        painter.drawEllipse(center, 10, 10)
-        painter.setBrush(palette.color(QPalette.ColorRole.Mid))
-        painter.drawEllipse(left, 7, 7)
-        painter.drawEllipse(right, 7, 7)
 
 NUM = r"[-+]?\d*\.?\d+(?:[DdEe][-+]?\d+)?"
 ATOM_RE = re.compile(
@@ -1030,30 +1038,26 @@ def surface_key(cube, dataset, level, detail, positive, negative, esp):
     orbital = cube.get("field") == "orbital" and esp is None
     detail = max(96, detail) if orbital else detail
     stride = max(1, math.ceil((max(data[dataset].shape) - 1) / (detail - 1)))
-    return dataset, level, stride, orbital, positive, negative
+    return dataset, level, stride, orbital, positive, negative, id(esp)
 
 
 def make_surface(cube, dataset, level, detail, positive, negative, esp):
     key = surface_key(cube, dataset, level, detail, positive, negative, esp)
     if key is None:
         return None, [], None, (), None, 0.0
-    dataset, level, stride, orbital, positive, negative = key
+    dataset, level, stride, orbital, positive, negative, _ = key
     grid = cube["data"][dataset][::stride, ::stride, ::stride]
     origin, steps = cube["origin"], cube["steps"] * stride
-    triangles = []
-    if positive:
-        triangles.extend(ce.marching_triangles(grid, origin, steps, level, 1))
-    if negative:
-        triangles.extend(ce.marching_triangles(grid, origin, steps, level, -1))
+    triangles = iso_jobs.extract(grid, origin, steps, level, positive, negative)
     if not triangles:
         return key, triangles, None, (), None, 0.0
     if orbital:
         return key, triangles, surface_mesh(triangles, grid, origin, steps), (), None, 0.0
-    vertices = np.asarray([triangle for triangle, _ in triangles])
+    vertices = triangles.vertices
     normals = np.cross(vertices[:, 1] - vertices[:, 0], vertices[:, 2] - vertices[:, 0])
     lengths = np.linalg.norm(normals, axis=1)
     lengths[lengths == 0] = 1
-    normals = (normals / lengths[:, None]).tolist()
+    normals = normals / lengths[:, None]
     values, bound = None, 0.0
     if esp is not None:
         values = ce.sample_cube(esp, vertices.mean(axis=1))
@@ -1081,6 +1085,9 @@ class MolView(QWidget):
         self.show_atom_numbers = False
         self.show_axes = False
         self.vesta_view = False
+        self.chemcraft_view = True
+        self.ligand_hits = []
+        self.ligand_mark_keys = None  # None = mark every recognised fragment
         self.shown_hydrogens = set()
         self.show_cell = True
         self.crystal_layers = []
@@ -1116,6 +1123,7 @@ class MolView(QWidget):
         self.iso_negative = True
         self.iso_triangles = None
         self._iso_key = None
+        self.iso_jobs = iso_jobs.SurfaceUpdates(self, make_surface)
         self.vib_mode = []
         self.vib_frame = None
         self.vib_weights = []
@@ -1131,6 +1139,7 @@ class MolView(QWidget):
         self.reset_camera()
 
     def set_cube(self, cube, *, dataset=0, esp=None, surface=None):
+        self.iso_jobs.reset()
         self.cube = cube
         self.cube_frame = None
         self.esp_cube = esp
@@ -1153,6 +1162,8 @@ class MolView(QWidget):
                 and self.esp_cube is None and (self.cube_frame is None or self.cube_frame is self.current()))
 
     def _prepare_iso(self, atoms):
+        # Initial loads, explicit validation and exports always use the requested value.
+        self.iso_jobs.cancel()
         key = surface_key(self.cube, self.cube_dataset, self.iso_value, self.iso_detail,
                           self.iso_positive, self.iso_negative, self.esp_cube)
         if self._iso_key != key or self.iso_triangles is None:
@@ -1160,6 +1171,7 @@ class MolView(QWidget):
                                           self.iso_positive, self.iso_negative, self.esp_cube))
 
     def set_surface(self, surface):
+        self.iso_jobs.cache = None
         (self._iso_key, self.iso_triangles, self.orbital_mesh, self.iso_normals,
          self.esp_values, self.esp_range) = surface
 
@@ -1180,6 +1192,8 @@ class MolView(QWidget):
         if self.vesta_view:
             self.show_axes = True
         self.shown_hydrogens.clear()
+        self.ligand_hits.clear()
+        self.ligand_mark_keys = None
         self.reset_styles_for_changed_atoms(old_atoms, new_atoms)
         self.reset_camera()
         self.set_vibration([])
@@ -1191,6 +1205,8 @@ class MolView(QWidget):
             self.idx = i
             atoms = self.current()["atoms"]
             self.shown_hydrogens &= set(self.hydrogen_indices())
+            self.ligand_hits.clear()
+            self.ligand_mark_keys = None
             self.reset_styles_for_changed_atoms(old_atoms, atoms)
             if self.current() is not self.vib_frame:
                 self.vib_timer.stop()
@@ -1308,9 +1324,20 @@ class MolView(QWidget):
         self.update()
 
     @property
+    def chemcraft_active(self):
+        """ChemCraft rendering applies to molecules; crystals keep the VESTA look."""
+        return self.chemcraft_view and not self.vesta_view
+
+    @property
     def background(self):
-        return (self._background or QApplication.instance().property("chemviewViewport")
-                or QColor(VIEW_BACKGROUNDS[0][1]))
+        if self._background is not None:
+            return self._background
+        if self.chemcraft_active:
+            return QColor("#000000")
+        themed = QApplication.instance().property("chemviewViewport")
+        if themed is not None:
+            return themed
+        return QColor(VIEW_BACKGROUNDS[0][1])
 
     def set_background(self, color):
         self._background = None if color is None else QColor(color)
@@ -1361,9 +1388,9 @@ class MolView(QWidget):
 
     def set_iso_level(self, level):
         self.iso_value = level
-        self.iso_triangles = None
-        self._iso_key = None
-        self.update()
+        args = (self.cube, self.cube_dataset, level, self.iso_detail,
+                self.iso_positive, self.iso_negative, self.esp_cube)
+        self.iso_jobs.request(args, surface_key(*args))
 
     def display_atoms(self):
         frame = self.current()
@@ -1462,10 +1489,10 @@ class MolView(QWidget):
             background.setAlpha(145)
         self._pts, self._atom_radii = self.draw_scene(
             p, self.width(), self.height(), background=background,
-            dragging=self.moved and self.drag_button != Qt.MouseButton.NoButton)
+            screen=True, dragging=self.moved and self.drag_button != Qt.MouseButton.NoButton)
 
     def draw_scene(self, p, W, H, *, background, show_info=True, show_selection=True, show_measurements=True,
-                   dragging=False):
+                   dragging=False, screen=False):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         if background is not None:
@@ -1552,6 +1579,10 @@ class MolView(QWidget):
                 rgb = VESTA_COLORS.get(Z_SYMBOL.get(z, ""))
                 if rgb:
                     return QColor(*rgb)
+            elif self.chemcraft_view:
+                rgb = CHEMCRAFT_COLORS.get(Z_SYMBOL.get(z, ""))
+                if rgb:
+                    return QColor(rgb)
             return QColor(COLORS.get(z, '#b8b8c0'))
 
         colors = [default_color(atom[0]) for atom in atoms]
@@ -1572,39 +1603,17 @@ class MolView(QWidget):
         if cavity:
             self.draw_cavity(p, cavity, (cx, cy, cz), W, H, scale, dark_background)
         if show_cube:
-            self._prepare_iso(atoms)
-        if show_cube and self.orbital_mesh is not None:
-            paint_surface(p, self.orbital_mesh, np.asarray(self.rotation_matrix).reshape(3, 3),
-                          (cx, cy, cz), scale, ((.5 + self._pan.x()) * W, (.5 + self._pan.y()) * H),
-                          W, H, self.orbital_colors, dragging=dragging)
-        elif show_cube and self.iso_triangles:
-            projected = []
-            for i, (tri, sign) in enumerate(self.iso_triangles):
-                pp = [self.project((pt[0] - cx, pt[1] - cy, pt[2] - cz),
-                                   W, H, scale) for pt in tri]
-                depth = sum(v[2] for v in pp) / 3.0
-                projected.append((depth, pp, sign, i))
-            projected.sort(key=lambda item: item[0], reverse=self.esp_values is None)
-            for _, pp, sign, i in projected:
-                qpoly = [QPointF(v[0], v[1]) for v in pp]
-                if self.esp_values is not None:
-                    value = self.esp_values[i]
-                    if math.isfinite(value):
-                        t = abs(value) / (self.esp_range or 1.0)
-                        endpoint = (48, 108, 223) if value > 0 else (221, 60, 59)
-                        color = QColor(*(round(245 + t * (component - 245)) for component in endpoint), 172)
-                    else:
-                        color = QColor(145, 150, 160, 140)
-                else:
-                    negative = '#d94044' if self.cube.get("field") == "esp" else '#ff8a3d'
-                    color = QColor('#4f9cf9' if sign > 0 else negative)
-                    color.setAlpha(120)
-                shading = 0.67 + 0.33 * abs(self.rotate(self.iso_normals[i])[2])
-                color = QColor(round(color.red() * shading), round(color.green() * shading),
-                               round(color.blue() * shading), color.alpha())
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(color)
-                p.drawPolygon(qpoly)
+            if not screen or (self.iso_jobs.pending is None and not self.iso_jobs.error):
+                self._prepare_iso(atoms)
+            surface = (self._iso_key, self.iso_triangles, self.orbital_mesh, self.iso_normals,
+                       self.esp_values, self.esp_range)
+            camera = iso_jobs.Camera(tuple(self.rotation_matrix), (cx, cy, cz), scale,
+                ((.5 + self._pan.x()) * W, (.5 + self._pan.y()) * H), W, H, self.devicePixelRatioF(),
+                self.orbital_colors, self.cube.get("field") == "esp", dragging)
+            if screen:
+                self.iso_jobs.paint(p, surface, camera)
+            else:
+                iso_jobs.draw_surface(p, surface, camera)
 
         centers = [QPointF(x, y) for x, y, _ in pts]
         bonds = [(i, j, order) for i, j, order in self.displayed_bonds() if i in visible_set and j in visible_set]
@@ -1640,6 +1649,8 @@ class MolView(QWidget):
                 p.drawEllipse(center, ring, ring)
             if labels[i]:
                 self.draw_atom_label(p, center, r, base, labels[i], styles[i])
+        if self.ligand_hits:
+            self.draw_ligand_marks(p, centers, radii, visible_set, W, H, dark_background)
         if paths:
             p.setPen(QPen(QColor("#ffb864" if dark_background else "#b35722"),
                           max(1.1, min(3.5, scale * .035))))
@@ -1737,6 +1748,10 @@ class MolView(QWidget):
             pens = [QPen(lighten(color, 0.3) if dark_background else color.darker(125),
                          max(2.0, min(6.0, scale * 0.075)))
                     for color in colors]
+        elif self.chemcraft_active:
+            # ChemCraft also splits every bond at its midpoint, using saturated atom colours.
+            pens = [QPen(lighten(color, 0.10), max(2.4, min(9.0, scale * 0.10)))
+                    for color in colors]
         else:
             pens = [ball_pen if style == "ball" else
                     QPen(lighten(color, 0.3) if dark_background else color.darker(135),
@@ -1774,7 +1789,7 @@ class MolView(QWidget):
                         pen.setDashPattern([max(5.0, width * 2) / pen.widthF(),
                                             max(3.5, width * 1.1) / pen.widthF()])
                 p.setPen(first)
-                if styles[i] == styles[j] == "ball" and not self.vesta_view:
+                if styles[i] == styles[j] == "ball" and not self.vesta_view and not self.chemcraft_active:
                     p.drawLine(start, end)
                 else:
                     midpoint = (start + end) / 2
@@ -1787,16 +1802,63 @@ class MolView(QWidget):
 
     def draw_atom(self, p, center, radius, base, style, dark_background):
         if style == "ball":
-            focal = center - QPointF(radius * 0.35, radius * 0.4)
-            fill = QRadialGradient(center, radius, focal)
-            fill.setColorAt(0, lighten(base, 0.55))
-            fill.setColorAt(0.65, base)
-            fill.setColorAt(1, base.darker(145))
+            if self.chemcraft_active:
+                # Small off-centre highlight and a deep rim give ChemCraft's glossy spheres.
+                focal = center - QPointF(radius * 0.38, radius * 0.42)
+                fill = QRadialGradient(center, radius * 1.02, focal)
+                fill.setColorAt(0, lighten(base, 0.80))
+                fill.setColorAt(0.28, lighten(base, 0.30))
+                fill.setColorAt(0.62, base)
+                fill.setColorAt(1, base.darker(195))
+            else:
+                focal = center - QPointF(radius * 0.35, radius * 0.4)
+                fill = QRadialGradient(center, radius, focal)
+                fill.setColorAt(0, lighten(base, 0.55))
+                fill.setColorAt(0.65, base)
+                fill.setColorAt(1, base.darker(145))
         else:
             fill = base
         p.setBrush(fill)
-        p.setPen(QPen(lighten(base, .25) if dark_background else base.darker(160), 0.8))
+        if self.chemcraft_active and style == "ball":
+            p.setPen(QPen(base.darker(210), 0.6))
+        else:
+            p.setPen(QPen(lighten(base, .25) if dark_background else base.darker(160), 0.8))
         p.drawEllipse(center, radius, radius)
+
+    def draw_ligand_marks(self, p, centers, radii, visible, width, height, dark):
+        """Outline each recognised ligand and put its name above the fragment."""
+        font = ce.ui_font_rel(0, True)
+        p.setFont(font)
+        metrics = QFontMetricsF(font)
+        for slot, hit in enumerate(self.ligand_hits):
+            if (self.ligand_mark_keys is not None
+                    and hit.indices not in self.ligand_mark_keys):
+                continue
+            color = QColor(LIGAND_MARK_COLORS[slot % len(LIGAND_MARK_COLORS)])
+            indices = [i for i in hit.heavy_indices if i in visible]
+            if not indices:
+                continue
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(color, 2.0))
+            for i in indices:
+                ring = radii[i] + 3
+                p.drawEllipse(centers[i], ring, ring)
+            text = hit.label
+            if len(text) > 30:
+                text = text[:29] + "…"
+            cx = sum(centers[i].x() for i in indices) / len(indices)
+            cy = sum(centers[i].y() for i in indices) / len(indices)
+            top = min(centers[i].y() - radii[i] for i in indices) - 10
+            cy = min(cy, top)
+            rect = metrics.boundingRect(text).adjusted(-8, -4, 8, 4)
+            rect.moveCenter(QPointF(max(rect.width() / 2 + 4,
+                                        min(width - rect.width() / 2 - 4, cx)),
+                                    max(rect.height() / 2 + 4, cy - rect.height() / 2)))
+            p.setBrush(QColor(12, 14, 20, 205) if dark else QColor(255, 255, 255, 225))
+            p.setPen(QPen(color, 1.2))
+            p.drawRoundedRect(rect, 6, 6)
+            p.setPen(color if dark else color.darker(150))
+            p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
 
     def atom_label(self, index, atomic_number, *, number_prefix=""):
         element = Z_SYMBOL.get(atomic_number, str(atomic_number)) if self.show_element_labels else ""
@@ -1901,19 +1963,24 @@ class MolView(QWidget):
             hud.append("E = %.6f Eh" % e)
         if self.vib_timer.isActive() and self.vib_mode:
             hud.append(Message("振动动画中"))
+        if self.cube and self.iso_jobs.pending is not None and (self.cube_frame is None or self.cube_frame is frame):
+            hud.append(Message("正在更新等值面…", "Updating isosurface…"))
+        if self.cube and self.iso_jobs.error:
+            hud.append(Message("等值面更新失败 · %s", "Surface update failed · %s") % self.iso_jobs.error)
         if self.cube and self.iso_triangles and (self.cube_frame is None or self.cube_frame is frame):
+            shown_level = self._iso_key[1] if self._iso_key else self.iso_value
             if self.esp_cube is not None:
                 hud.append(Message("密度等值 %.4g e/bohr³ · ESP ±%.4g a.u. · 红负／蓝正 · 灰色超出网格",
                                    "Density %.4g e/bohr³ · ESP ±%.4g a.u. · Red − / Blue + · Gray outside grid")
-                           % (self.iso_value, self.esp_range))
+                           % (shown_level, self.esp_range))
                 hud.append(self.cube["name"] + " · " + self.esp_cube["name"])
             elif self.cube.get("field") == "esp":
                 hud.append(Message("ESP 等值 ±%.4g a.u. · 红负／蓝正 · %s",
                                    "ESP isovalues ±%.4g a.u. · Red − / Blue + · %s")
-                           % (self.iso_value, self.cube["name"]))
+                           % (shown_level, self.cube["name"]))
             elif self.cube.get("orbital"):
                 hud.append(Message("%s · 等值 ±%.4g", "%s · Isovalue ±%.4g")
-                           % (self.cube["orbital"]["label"], self.iso_value))
+                           % (self.cube["orbital"]["label"], shown_level))
             else:
                 hud.append(Message("等值面 · %d 个面片") % len(self.iso_triangles))
         if self.aim_overlay and self.aim_overlay[0] is frame:
@@ -1929,6 +1996,12 @@ class MolView(QWidget):
                 hud.append(Message("选择顺序 · ") + sequence + (" …" if len(sel) > 8 else ""))
             else:
                 hud.append(Message("已选 %d 个原子", "%d atoms selected") % len(sel))
+            if sel[0] < len(atoms):
+                a = atoms[sel[0]]
+                hud.append(Message("选中 #%d %s (%.4f, %.4f, %.4f) — 共 %d 个原子",
+                                   "Selected #%d %s (%.4f, %.4f, %.4f) — %d atoms")
+                           % (sel[0] + 1, Z_SYMBOL.get(a[0], str(a[0])),
+                              a[1], a[2], a[3], len(sel)))
         names = (Message("距离", "Distance"), Message("键角", "Angle"), Message("二面角", "Dihedral"))
         for count, name in enumerate(names, 2):
             if len(sel) < count:
@@ -2319,11 +2392,12 @@ class DataPanel(QWidget):
             self.vib_amplitude.addItem(f"{scale:g}×", scale)
         self.locate_btn = text_widget(QPushButton, Message("定位频率原文"))
         self.orbital_btn = text_widget(QPushButton, Message("显示波函数轨道…", "Show Wavefunction Orbitals…"))
+        self.quick_orbital_btn = text_widget(QPushButton, Message("一键出图…", "Batch Figures…"))
         self.tab_controls = (
             ({"freq"}, self.control_row(self.vib_btn, self.locate_btn)),
             ({"freq"}, self.control_row(self.vib_paths, self.vib_atoms,
                                         text_widget(QLabel, Message("显示幅度", "Amplitude")), self.vib_amplitude)),
-            ({"levels"}, self.control_row(self.orbital_btn)),
+            ({"levels"}, self.control_row(self.orbital_btn, self.quick_orbital_btn)),
             ({"ir", "uv"}, self.control_row(text_widget(QLabel, Message("展宽")), self.ir_width, self.ir_kind)),
             ({"scf"}, self.control_row(text_widget(QLabel, Message("SCF 段")), self.scf_combo,
                                        self.conv_btn, self.scf_gjf_btn)),
@@ -2373,15 +2447,9 @@ class DataPanel(QWidget):
     def apply_font(self):
         """全局字体变化后刷新表格与文本面板。"""
         self.font = ce.ui_font()
-        self.energy_table.setFont(self.font)
-        self.energy_table.verticalHeader().setDefaultSectionSize(
-            ce.font_size(0) + 16)
-        self.freq_table.setFont(self.font)
-        self.freq_table.verticalHeader().setDefaultSectionSize(
-            ce.font_size(0) + 16)
-        self.coord_table.setFont(self.font)
-        self.coord_table.verticalHeader().setDefaultSectionSize(
-            ce.font_size(0) + 16)
+        for table in (self.energy_table, self.freq_table, self.coord_table):
+            table.setFont(self.font)
+            table.verticalHeader().setDefaultSectionSize(max(30, table.fontMetrics().height() + 10))
         self.thermo_text.setFont(self.font)
         self.update_summary()
         self.update_energy(self.energy_table.currentRow())
@@ -3208,6 +3276,8 @@ class MainWindow(QMainWindow):
         self.periodic_table = None
         self.multiwfn_dialog = None
         self.structure_workspace = None
+        self.rare_earth_dialog = None
+        self.ligand_dialog = None
         self.open_queue = deque()
         self.open_worker = None
         self.closing_after_open = False
@@ -3235,18 +3305,21 @@ class MainWindow(QMainWindow):
         self.panel.conv_btn.clicked.connect(self.open_convergence)
         self.panel.locate_btn.clicked.connect(self.locate_selected_freq)
         self.panel.orbital_btn.clicked.connect(self.show_orbitals)
+        self.panel.quick_orbital_btn.clicked.connect(lambda: self.show_quick_analysis("mo"))
         self.panel.scf_combo.currentIndexChanged.connect(self.on_scf_segment)
         self.panel.scf_plot.point_clicked.connect(self.on_scf_marker)
         self.panel.scf_gjf_btn.clicked.connect(self.export_scf_gjf)
         self.panel.ir_width.valueChanged.connect(self.on_spectrum_settings)
         self.panel.ir_kind.currentTextChanged.connect(self.on_spectrum_settings)
         self.panel.iso_slider.valueChanged.connect(self.on_iso_settings)
+        self.panel.iso_slider.sliderReleased.connect(lambda: self.view.iso_jobs.flush())
         self.panel.iso_pos.toggled.connect(self.on_iso_settings)
         self.panel.iso_neg.toggled.connect(self.on_iso_settings)
         self.panel.orbital_colors_btn.clicked.connect(self.edit_orbital_colors)
         self.panel.cube_combo.currentIndexChanged.connect(self.on_cube_dataset)
         self._build_workspace()
         self._build_menus()
+        enable_button_feedback(self)
         self.setStatusBar(QStatusBar(self))
         self.open_indicator = ui_label("", "metadata")
         self.statusBar().addPermanentWidget(self.open_indicator)
@@ -3389,7 +3462,8 @@ class MainWindow(QMainWindow):
         self.crystal_btn.setProperty("primary", True)
         self.crystal_btn.clicked.connect(self.show_crystal)
         controls.addWidget(self.crystal_btn)
-        self.bond_analysis_btn = text_widget(QPushButton, Message("键分析", "Bond Analysis"))
+        self.bond_analysis_btn = text_widget(QPushButton, Message("键分析", "Bonds"))
+        bind_text(self.bond_analysis_btn, "setAccessibleName", Message("键分析", "Bond Analysis"))
         bind_text(self.bond_analysis_btn, "setToolTip", Message(
             "查看键属性。按住 Shift 或 Ctrl 选中两个原子，可手动设置键级。",
             "View bond properties. Shift-click or Ctrl-click to select two atoms and set their displayed bond order."))
@@ -3408,13 +3482,21 @@ class MainWindow(QMainWindow):
         add_action(bond_analysis_menu, Message("测量随步骤变化…", "Measurements by Step…"), self.show_measurement_trend)
         self.bond_analysis_btn.setMenu(bond_analysis_menu)
         controls.addWidget(self.bond_analysis_btn)
+        self.ligand_btn = text_widget(QPushButton, Message("识别配体", "Identify Ligands"))
+        bind_text(self.ligand_btn, "setToolTip", Message(
+            "按金属中心切分配体片段，对照可用配体库识别名称，并在视窗中标注。",
+            "Split the structure at metal centres, match fragments against the bundled ligand "
+            "catalogues and label them in the viewport."))
+        self.ligand_btn.setCheckable(True)
+        self.ligand_btn.clicked.connect(self.toggle_ligand_marks)
+        controls.addWidget(self.ligand_btn)
         self.label_buttons = []
         for attribute, _, name in ATOM_LABELS:
             button = QToolButton()
             button.setProperty("atomLabel", True)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             button.setIconSize(QSize(18, 18))
-            button.setFixedSize(31, 30)
+            button.setFixedSize(34, 34)
             button.setCheckable(True)
             bind_text(button, "setToolTip",
                       Message("%s（原子与测量标注）", "%s (atoms and measurements)") % name)
@@ -3423,7 +3505,8 @@ class MainWindow(QMainWindow):
             self.label_buttons.append(button)
             controls.addWidget(button)
         self.recolor_atom_label_icons()
-        self.display_btn = text_widget(QPushButton, Message("显示设置"))
+        self.display_btn = text_widget(QPushButton, Message("显示设置", "Display"))
+        bind_text(self.display_btn, "setToolTip", Message("显示设置"))
         self.display_btn.setMenu(self.build_display_menu())
         controls.addWidget(self.display_btn)
         self.reset_btn = QPushButton()
@@ -3434,52 +3517,66 @@ class MainWindow(QMainWindow):
         self.fullscreen_btn = QPushButton()
         bind_text(self.fullscreen_btn, "setAccessibleName", Message("全屏", "Full Screen"))
         for compact in (self.reset_btn, self.fullscreen_btn):
-            compact.setFixedSize(32, 30)
+            compact.setFixedSize(34, 34)
             compact.setProperty("compact", True)
         bind_text(self.fullscreen_btn, "setToolTip", Message("全屏查看分子结构，按 Esc 退出",
                                                            "View the structure full screen. Press Esc to exit."))
         self.fullscreen_btn.clicked.connect(self.toggle_structure_fullscreen)
         controls.addWidget(self.fullscreen_btn)
         self.png_btn = text_widget(QPushButton, Message("导出 PNG"))
+        self.png_btn.setProperty("primary", True)
         self.png_btn.clicked.connect(self.export_png)
         controls.addWidget(self.png_btn)
         self.structure_header.addLayout(controls)
         layout.addWidget(self.structure_header_bar)
 
-        welcome = QWidget()
-        welcome.setObjectName("viewportEmpty")
-        intro = QVBoxLayout(welcome)
-        intro.setContentsMargins(20, 20, 20, 20)
-        intro.setSpacing(11)
+        welcome = WelcomePane()
+        intro = welcome.intro
         intro.addStretch(1)
-        intro.addWidget(ViewportMark(), alignment=Qt.AlignmentFlag.AlignHCenter)
-        intro.addSpacing(5)
+        self.welcome_caption = ui_label("", "welcomeCaption")
+        intro.addWidget(self.welcome_caption)
         self.welcome_title = ui_label(Message("拖入文件查看分子结构"), "heading")
-        self.welcome_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.welcome_title.setWordWrap(True)
         intro.addWidget(self.welcome_title)
         formats = ui_label(Message("计算日志  ·  分子结构  ·  晶体与材料  ·  Cube 体数据",
                                    "Calculation logs  ·  Molecules  ·  Crystals  ·  Cube grids"), "muted")
-        formats.setAlignment(Qt.AlignmentFlag.AlignCenter)
         formats.setWordWrap(True)
         intro.addWidget(formats)
-        intro.addSpacing(7)
+        intro.addSpacing(12)
         actions = QHBoxLayout()
         actions.setSpacing(12)
-        actions.addStretch(1)
         open_btn = text_widget(QPushButton, Message("打开文件…"))
         open_btn.setProperty("primary", True)
+        bind_text(open_btn, "setToolTip", Message("打开文件（Ctrl+O）"))
         open_btn.clicked.connect(self.open_file)
         actions.addWidget(open_btn)
         sample_btn = text_widget(QPushButton, Message("查看水分子示例"))
         bind_text(sample_btn, "setToolTip", Message("载入示例并打开坐标表"))
         sample_btn.clicked.connect(self.open_water_example)
         for button in (open_btn, sample_btn):
-            button.setCursor(Qt.CursorShape.PointingHandCursor)
-            button.setMinimumWidth(122)
+            button.setIconSize(QSize(21, 21))
+            button.setMinimumWidth(145)
         actions.addWidget(sample_btn)
         actions.addStretch(1)
         intro.addLayout(actions)
+        self.welcome_icons = [(open_btn, "open", True), (sample_btn, "sites", False)]
+        links = QHBoxLayout()
+        links.setSpacing(8)
+        for name, title, slot in (
+            ("library", Message("稀土配体库", "Rare Earth Ligands"), lambda: self.show_rare_earth("v5")),
+            ("crystal", Message("结构助手", "Structure Assistant"), self.show_structure_workspace),
+            ("manual", Message("使用说明书", "Manual"), self.show_manual),
+        ):
+            link = text_widget(QToolButton, title)
+            link.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            link.setIconSize(QSize(18, 18))
+            link.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            link.clicked.connect(slot)
+            self.welcome_icons.append((link, name, False))
+            links.addWidget(link)
+        links.addStretch(1)
+        intro.addSpacing(4)
+        intro.addLayout(links)
         intro.addStretch(1)
 
         self.viewport = QStackedWidget()
@@ -3566,11 +3663,19 @@ class MainWindow(QMainWindow):
         self.hydrogen_keep_action = add_action(
             menu, Message("保留显示的氢原子…", "Choose Hydrogen Atoms to Keep…"), self.choose_visible_hydrogens)
 
+        menu.addSeparator()
+        self.ligand_marks_action = add_action(
+            menu, Message("识别并标注配体", "Identify and Label Ligands"), self.toggle_ligand_marks)
+        self.ligand_marks_action.setCheckable(True)
+
         def sync_display_options():
             for (key, _), action in zip(MOLECULE_STYLES, style_group.actions()):
                 action.setChecked(key == self.view.molecule_style)
             axes.setChecked(self.view.show_axes)
             cell.setChecked(self.view.show_cell)
+            self.ligand_marks_action.setChecked(bool(self.view.ligand_hits))
+            frame = self.view.current()
+            self.ligand_marks_action.setEnabled(bool(frame and frame["atoms"]))
 
         menu.aboutToShow.connect(sync_display_options)
 
@@ -3731,15 +3836,33 @@ class MainWindow(QMainWindow):
         tools_menu = add_menu(menubar, Message("工具(&U)"))
         add_action(tools_menu, Message("结构助手…", "Structure Assistant…"), self.show_structure_workspace)
         add_action(tools_menu, Message("3D 结构编辑器…", "3D Structure Editor…"), self.show_structure_editor)
-        add_action(tools_menu, Message("配体库…", "Ligand Library…"), self.show_ligand_library)
         add_action(tools_menu, Message("CHK 转 FChK…", "CHK to FChK…"), self.convert_chk_to_fchk)
-        add_action(tools_menu, Message("Multiwfn 工作台…", "Multiwfn Workbench…"), self.show_multiwfn)
+        self.multiwfn_action = add_action(tools_menu, Message("Multiwfn 工作台…", "Multiwfn Workbench…"), self.show_multiwfn)
+        bind_text(self.multiwfn_action, "setStatusTip", Message(
+            "一键分析、手动选择 Multiwfn 功能或运行脚本", "Quick analyses, interactive Multiwfn menus and command scripts"))
         add_action(tools_menu, Message("Python 控制台…", "Python Console…"), self.show_python_console)
         periodic_action = add_action(tools_menu, Message("元素周期表…"), self.show_periodic_table)
         bind_text(periodic_action, "setStatusTip", Message("离线查询元素性质和比较周期趋势"))
         papers_action = add_action(tools_menu, Message("论文下载", "Paper Downloads"),
                                    lambda: QDesktopServices.openUrl(QUrl(SCI_HUB_URL)))
         bind_text(papers_action, "setStatusTip", Message("在浏览器中打开 Sci-Hub", "Open Sci-Hub in the browser"))
+
+        rare_menu = QMenu(self)
+        bind_text(rare_menu, "setTitle", Message("稀土数据库", "Rare Earth Database"))
+        sections = [
+            (Message("数据库首页…", "Database Home…"), "home"),
+            (Message("金属替换与 PNP 氢化…", "Metal Substitution and PNP Hydride…"), "match"),
+            (Message("稀土配体库 V5…", "Rare Earth Ligand Library V5…"), "v5"),
+            (Message("配体主动学习…", "Ligand Active Learning…"), "learn"),
+        ]
+        if not RareEarthDialog.has_web_library():
+            sections = [(Message("稀土配体库 · 结构与导入…", "Rare Earth Ligands · Structures and Import…"), "v5")]
+        for title, section in sections:
+            action = add_action(rare_menu, title,
+                                lambda checked=False, target=section: self.show_rare_earth(target))
+            bind_text(action, "setStatusTip",
+                      Message("检索、预览和导入配体结构。",
+                              "Search, preview and import ligand structures."))
 
         font_menu = add_menu(menubar, Message("字体(&T)"))
         bigger = text_widget(QAction, Message("增大字号 (Ctrl+=)"), self)
@@ -3769,18 +3892,18 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         tb.setFloatable(False)
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        tb.setIconSize(QSize(18, 18))
+        tb.setIconSize(QSize(20, 20))
         self.addToolBar(tb)
         self.workbench_toolbar = tb
-        brand = QLabel()
-        brand.setPixmap(QIcon(str(Path(__file__).with_name("chemview_1024.png"))).pixmap(31, 31))
-        tb.addWidget(brand)
+        self.brand = QLabel()
+        tb.addWidget(self.brand)
         self.wordmark = ui_label("ChemView", "heading")
         self.wordmark.setObjectName("wordmark")
         tb.addWidget(self.wordmark)
         tb.addSeparator()
         open_btn = QToolButton()
         open_btn.setDefaultAction(file_actions["打开…"])
+        open_btn.setIconSize(tb.iconSize())
         open_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         open_btn.setProperty("primary", True)
         bind_text(open_btn, "setToolTip", Message("打开文件（Ctrl+O）"))
@@ -3789,18 +3912,50 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
+        self.rare_btn = QToolButton()
+        bind_text(self.rare_btn, "setText", Message("稀土数据库", "Rare Earth Database"))
+        self.rare_btn.setMenu(rare_menu)
+        self.rare_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.rare_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        bind_text(self.rare_btn, "setToolTip", Message(
+            "检索、预览和导入配体结构。",
+            "Search, preview and import ligand structures."))
+        tb.addWidget(self.rare_btn)
         bind_text(conv_act, "setToolTip", Message("打开优化 / SCF 收敛曲线与能量表"))
         tb.addAction(conv_act)
         tb.addAction(self.action_editor)
-        self.toolbar_icons = [(file_actions["打开…"], "open", True), (file_actions["保存"], "save", False),
+        tb.addSeparator()
+        tb.addAction(theme_action)
+        self.toolbar_icons = [*self.welcome_icons, (theme_action, "appearance", False),
+                              (file_actions["打开…"], "open", True), (file_actions["保存"], "save", False),
                               (conv_act, "curve", False), (self.action_editor, "edit", False),
                               (self.reset_btn, "reset", False), (self.fullscreen_btn, "screen", False),
-                              (self.png_btn, "export", False), (self.crystal_btn, "crystal", True)]
+                              (self.png_btn, "export", True), (self.crystal_btn, "crystal", True)]
         self.refresh_icons()
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_toolbar()
+
+    def fit_toolbar(self):
+        if not hasattr(self, "workbench_toolbar"):
+            return
+        # Preserve access to the appearance shortcut before Qt overflows the toolbar.
+        toolbar = self.workbench_toolbar
+        limit = (960 if in_english() else 800) * max(1, ce.UI_FONT_SIZE / ce.DEFAULT_UI_FONT_SIZE)
+        mode = (Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < limit
+                else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        if toolbar.toolButtonStyle() != mode:
+            toolbar.setToolButtonStyle(mode)
+
     def refresh_icons(self):
+        theme_key = QApplication.instance().property(THEME_KEY_PROPERTY) or "white"
+        self.brand.setPixmap(toolbar_mark(theme_key))
+        bind_text(self.welcome_caption, "setText", theme_caption(theme_key))
         for widget, name, primary in self.toolbar_icons:
             widget.setIcon(workbench_icon(name, primary))
+        if hasattr(self, "rare_btn"):
+            self.rare_btn.setIcon(workbench_icon("library"))
 
     def open_crystal_file(self):
         paths, _ = QFileDialog.getOpenFileNames(
@@ -3873,6 +4028,7 @@ class MainWindow(QMainWindow):
 
     def preview_theme(self, preferences):
         apply_theme(QApplication.instance(), preferences)
+        self.apply_heading_fonts()
         self.refresh_icons()
         self.recolor_atom_label_icons()
         self.editor_tools.recolor_icons()
@@ -3889,6 +4045,7 @@ class MainWindow(QMainWindow):
             if column is not None:
                 color_status_column(table, column)
         self.update()
+        self.viewport.widget(0).update()
         self.view.update()
 
     def open_file(self):
@@ -4039,10 +4196,10 @@ class MainWindow(QMainWindow):
             return self.save_document(document, document.path) if document.path else self.save_as_document(document)
         return answer == buttons.Discard
 
-    def show_multiwfn(self):
+    def show_multiwfn(self, checked=False, *, quick=None, manual=False):
         if self.multiwfn_dialog is None:
             self.multiwfn_dialog = MultiwfnDialog(self)
-        self.multiwfn_dialog.use_current_input(self.path)
+        self.multiwfn_dialog.prepare(self.path, quick=quick, manual=manual)
         self.multiwfn_dialog.show()
         self.multiwfn_dialog.raise_()
         self.multiwfn_dialog.activateWindow()
@@ -4054,34 +4211,56 @@ class MainWindow(QMainWindow):
         self.structure_workspace.raise_()
         self.structure_workspace.activateWindow()
 
-    def show_ligand_library(self):
+    def make_ligand_panel(self, parent):
+        db = None
         try:
-            with closing(open_catalog()) as db:
-                dialog = LigandLibraryDialog(self, db, MolView(pick_atoms=False), parse_content, personal_library_path())
-                try:
-                    if dialog.exec() != QDialog.DialogCode.Accepted:
-                        return
-                    record = dialog.record
-                    data, text = dialog.structure_data, dialog.structure_text
-                    external_paths = dialog.external_paths
-                finally:
-                    dialog.deleteLater()
-            self.exit_editor_full()
-            if external_paths:
-                self.open_paths(external_paths)
-                return
-            ligand_id = data["ligand_id"]
-            for index, document in enumerate(self.documents()):
-                if (document.data or {}).get("ligand_id") == ligand_id:
-                    self.document_tabs.setCurrentIndex(index)
-                    return
-            self.open_document(data, text, result_tab=self.panel.tab_index["coords"])
-            if record['issue_count']:
-                self.statusBar().showMessage(display(Message(
-                    "%s · %d 个原子对的距离需复核。",
-                    "%s · %d atom-pair distances flagged for review.") % (ligand_id, record['issue_count'])), 6000)
+            db = open_catalog()
+            panel = LigandLibraryPanel(parent, db, MolView(pick_atoms=False), parse_content, personal_library_path())
+            panel.destroyed.connect(lambda *_: db.close())
+            panel.structure_requested.connect(self.open_catalog_ligand)
+            panel.external_requested.connect(self.open_catalog_files)
+            return panel
         except (OSError, ValueError, sqlite3.Error) as exc:
-            QMessageBox.warning(self, display(LIBRARY_TITLE), error_text(exc))
+            if db is not None:
+                db.close()
+            QMessageBox.warning(parent, display(LIBRARY_TITLE), error_text(exc))
+            return None
+
+    def open_catalog_files(self, paths):
+        self.rare_earth_dialog.hide()
+        self.exit_editor_full()
+        self.open_paths(paths)
+
+    def open_catalog_ligand(self, record, data, text):
+        self.rare_earth_dialog.hide()
+        self.exit_editor_full()
+        ligand_id = data["ligand_id"]
+        for index, document in enumerate(self.documents()):
+            if (document.data or {}).get("ligand_id") == ligand_id:
+                self.document_tabs.setCurrentIndex(index)
+                return
+        self.open_document(data, text, result_tab=self.panel.tab_index["coords"])
+        if record['issue_count']:
+            self.statusBar().showMessage(display(Message(
+                "%s · %d 个原子对的距离需复核。",
+                "%s · %d atom-pair distances flagged for review.") % (ligand_id, record['issue_count'])), 6000)
+
+    def show_rare_earth(self, section="home"):
+        try:
+            if self.rare_earth_dialog is None:
+                self.rare_earth_dialog = RareEarthDialog(self, self.open_rare_earth_xyz, self.make_ligand_panel)
+            self.rare_earth_dialog.navigate(section)
+        except OSError as exc:
+            QMessageBox.warning(self, display(Message("稀土数据库", "Rare Earth Database")), error_text(exc))
+            return
+        self.rare_earth_dialog.show()
+        self.rare_earth_dialog.raise_()
+        self.rare_earth_dialog.activateWindow()
+
+    def open_rare_earth_xyz(self, text, name):
+        data = parse_content(text, name)
+        self.exit_editor_full()
+        self.open_document(data, text, result_tab=self.panel.tab_index["coords"])
 
     def show_structure_editor(self):
         atoms = []
@@ -4090,6 +4269,9 @@ class MainWindow(QMainWindow):
             atoms = [list(a) for a in frame["atoms"]]
         dialog = StructureEditorDialog(self, atoms)
         dialog.show()
+
+    def show_quick_analysis(self, start="mo"):
+        self.show_multiwfn(quick=start if isinstance(start, str) else "mo")
 
     def show_orbitals(self):
         title = Message("波函数轨道", "Wavefunction Orbitals")
@@ -4113,7 +4295,7 @@ class MainWindow(QMainWindow):
         workbench = self.multiwfn_dialog
         executable = workbench.saved_executable()
         if not executable:
-            self.show_multiwfn()
+            self.show_multiwfn(manual=True)
             workbench.notify(Message("请先配置 Multiwfn 程序，再打开轨道功能。",
                                      "Set the Multiwfn executable, then reopen Wavefunction Orbitals."))
             return
@@ -4198,6 +4380,9 @@ class MainWindow(QMainWindow):
             return
         if self.structure_workspace is not None and self.structure_workspace.extraction.worker is not None:
             self.structure_workspace.raise_()
+            event.ignore()
+            return
+        if self.rare_earth_dialog is not None and not self.rare_earth_dialog.allow_app_close():
             event.ignore()
             return
         if self.multiwfn_dialog is not None and not self.multiwfn_dialog.allow_app_close():
@@ -4570,9 +4755,7 @@ class MainWindow(QMainWindow):
 
     def on_cube_dataset(self):
         self.view.cube_dataset = max(0, self.panel.cube_combo.currentIndex())
-        self.view.iso_triangles = None
-        self.view._iso_key = None
-        self.view.update()
+        self.view.set_iso_level(self.view.iso_value)
 
     def load_cube(self):
         path, _ = QFileDialog.getOpenFileName(self, display(Message("载入 cube 文件")),
@@ -4701,8 +4884,12 @@ class MainWindow(QMainWindow):
         self.play_btn.setEnabled(n > 1)
         if n <= 1 and self.timer.isActive():
             self.toggle_play()
-        for widget in (self.reset_btn, self.png_btn, self.bond_analysis_btn, *self.label_buttons):
+        for widget in (self.reset_btn, self.png_btn, self.bond_analysis_btn,
+                       self.ligand_btn, *self.label_buttons):
             widget.setEnabled(has_atoms)
+        if not self.view.ligand_hits and self.ligand_dialog:
+            self.ligand_dialog.hide()
+        self.ligand_btn.setChecked(bool(self.view.ligand_hits))
         self.fullscreen_btn.setEnabled(has_atoms or self._structure_fullscreen is not None)
         self.hide_hydrogens_action.setChecked(self.view.hide_hydrogens)
         self.hide_hydrogens_action.setEnabled(has_atoms)
@@ -4851,6 +5038,76 @@ class MainWindow(QMainWindow):
         if frame:
             selected = set(self.view.selected)
             self.results.select_atoms(i for i in range(len(frame["atoms"])) if i not in selected)
+
+    def _recognize_ligands(self):
+        frame = self.view.current()
+        if not frame or not frame.get("atoms"):
+            return []
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return ligand_recognition.recognize(frame["atoms"], list(self.view.displayed_bonds()))
+        finally:
+            QApplication.restoreOverrideCursor()
+
+    def toggle_ligand_marks(self, checked=False):
+        if self.view.ligand_hits:
+            self.clear_ligand_marks()
+            return
+        hits = self._recognize_ligands()
+        if not hits:
+            self.ligand_btn.setChecked(False)
+            self.statusBar().showMessage(display(Message(
+                "当前结构没有可识别的配体片段。", "No ligand fragments found in this structure.")), 4000)
+            return
+        self.view.ligand_hits = hits
+        self.view.ligand_mark_keys = None
+        self.view.update()
+        if self.ligand_dialog is None:
+            self.ligand_dialog = LigandRecognitionDialog(
+                self, hits, self.select_ligand_atoms, self.clear_ligand_marks,
+                self.refresh_ligand_marks, self.set_ligand_visibility,
+                LIGAND_MARK_COLORS)
+        else:
+            self.ligand_dialog.update_hits(hits)
+        self.ligand_dialog.show()
+        self.ligand_dialog.raise_()
+        self.ligand_dialog.activateWindow()
+        self.ligand_btn.setChecked(True)
+        named, total = ligand_recognition.hit_summary(hits)
+        self.statusBar().showMessage(display(Message(
+            "识别到 %d 个片段，其中 %d 个匹配到配体库记录。",
+            "Found %d fragments, %d matched a catalogue record.") % (total, named)), 4000)
+
+    def set_ligand_visibility(self, keys):
+        """Draw outlines and labels only for the fragments checked in the dialog."""
+        self.view.ligand_mark_keys = set(keys)
+        self.view.update()
+
+    def refresh_ligand_marks(self):
+        hits = self._recognize_ligands()
+        previous = self.view.ligand_mark_keys
+        keys = {hit.indices for hit in hits}
+        enabled = (previous & keys) if previous is not None else None
+        self.view.ligand_hits = hits
+        self.view.ligand_mark_keys = enabled
+        self.view.update()
+        if self.ligand_dialog:
+            self.ligand_dialog.update_hits(hits, enabled)
+        self.ligand_btn.setChecked(bool(hits))
+
+    def clear_ligand_marks(self):
+        self.view.ligand_hits.clear()
+        self.view.ligand_mark_keys = None
+        self.view.update()
+        self.ligand_btn.setChecked(False)
+        if self.ligand_dialog:
+            self.ligand_dialog.hide()
+
+    def select_ligand_atoms(self, indices):
+        self.exit_editor_full()
+        self.view.selected = list(indices)
+        self.view.selectionChanged.emit(list(indices))
+        self.center_selected_atoms()
 
     def center_selected_atoms(self):
         if not self.view.selected:
@@ -5071,14 +5328,8 @@ class MainWindow(QMainWindow):
 
     def on_selection_changed(self, selected):
         self.panel.highlight_coord_selection(selected)
-        if selected:
-            frame = self.view.current()
-            if frame and selected[0] < len(frame["atoms"]):
-                a = frame["atoms"][selected[0]]
-                self.statusBar().showMessage(
-                    display(Message("选中 #%d %s (%.4f, %.4f, %.4f) — 共 %d 个原子") %
-                    (selected[0] + 1, Z_SYMBOL.get(a[0], str(a[0])),
-                     a[1], a[2], a[3], len(selected))), 4000)
+        # Selection details are drawn in the structure viewport HUD instead.
+        self.view.update()
 
     def on_atom_hover(self, index):
         if index < 0 or not self.view.current():
@@ -5478,6 +5729,15 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(display(Message("已替换 %d 处") % count), 4000)
 
     # ---------- 字体 ----------
+    def apply_heading_fonts(self):
+        # Qt re-polishes labels when changing stylesheets, including their fonts.
+        self.welcome_title.setFont(ce.ui_font_rel(14, True))
+        self.welcome_caption.setFont(ce.ui_font_rel(2, True))
+        for heading in (self.results_heading, self.structure_heading, self.editor_heading):
+            heading.setFont(ce.ui_font_rel(2, True))
+        self.fit_toolbar()
+        self.layout_structure_header()
+
     def apply_font(self, family, size, announce=True):
         size = max(6, min(28, int(size)))
         ce.set_ui_font(family, size)
@@ -5499,11 +5759,7 @@ class MainWindow(QMainWindow):
             dialog.setFont(app_font)
         self.wordmark.setFont(ce.ui_font_rel(6, True))
         self.wordmark.setStyleSheet(f"font-size: {ce.font_size(6)}pt; font-weight: bold")
-        self.layout_structure_header()
-        self.welcome_title.setFont(ce.ui_font_rel(5, True))
-        for heading in (self.results_heading, self.structure_heading,
-                        self.editor_heading):
-            heading.setFont(ce.ui_font_rel(2, True))
+        self.apply_heading_fonts()
         self.editor_tools.sync_format(self.editor.currentCharFormat())
         self.panel.apply_font()
         self.view.update()
@@ -5528,6 +5784,10 @@ class MainWindow(QMainWindow):
         self.font_settings.sync()
         set_language(QApplication.instance(), language)
         retranslate(self)
+        if self.multiwfn_dialog is not None:
+            self.multiwfn_dialog.quick.refresh_language()
+        if self.rare_earth_dialog is not None and self.rare_earth_dialog.catalog is not None:
+            self.rare_earth_dialog.catalog.refresh_language()
         self.restore_font()
         self.layout_structure_header()
         self.panel.update_energy(self.view.idx)
@@ -5760,7 +6020,7 @@ class MainWindow(QMainWindow):
                 "单击原子查看坐标，按住 Shift 或 Ctrl 单击可多选并测量键长、键角和二面角。\n\n"
                 "在「显示设置」中调整分子样式、轴向视角和背景。导出 PNG 时可设置背景、分辨率和标注。"
                 "「坐标」分栏可切换 Å / bohr、复制坐标或导出为文本。\n\n"
-                "通过「工具 → Multiwfn 工作台」连接已安装的 Multiwfn，可操作完整菜单或运行命令脚本。"
+                "在「工具 → Multiwfn 工作台」选一键分析，或切换到手动分析选择菜单和运行脚本。"
                 "在「输出文件」中双击 Cube、.chg、CPprop 或数值表查看。\\n\\n"
                 "在分子结构栏的「键分析」菜单查看键属性、重点键长与键角。"
                 "在「结果」菜单查看电荷、静电势和 AIM 临界点。"
@@ -5782,7 +6042,7 @@ class MainWindow(QMainWindow):
                 "Click atoms to inspect coordinates. Shift-click or Ctrl-click to measure bond lengths, angles, and dihedrals.\n\n"
                 "Use Display Settings for molecule styles, axis views, and background. PNG export has background, "
                 "resolution, and annotation options. The Coordinates tab supports Å and bohr, clipboard copy, and text export.\n\n"
-                "Use Tools → Multiwfn Workbench to access the full menus of an installed Multiwfn or run a command script. "
+                "Use Tools → Multiwfn Workbench for Quick Analysis or Manual Analysis with interactive menus and scripts. "
                 "Open Cube, .chg, CPprop, and numeric data in Output Files.\\n\\n"
                 "Use Bond Analysis in the Molecular Structure panel to view bond properties and key bond lengths and angles. "
                 "The Results menu includes charges, electrostatic potential, and AIM critical points. "
@@ -5801,6 +6061,12 @@ class MainWindow(QMainWindow):
 
 
 def main():
+    # Dispatch the worker before starting the single-instance desktop application.
+    if len(sys.argv) == 3 and sys.argv[1] == "--quick-worker":
+        from chemview_quick import main as run_analysis
+        return run_analysis(sys.argv[2])
+    # Qt WebEngine needs shared OpenGL contexts before QApplication is created.
+    QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts, True)
     app = QApplication(sys.argv)
     app.setOrganizationName("ChemView")
     app.setApplicationName("ChemView")
@@ -5836,4 +6102,5 @@ def main():
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("chemview_app", sys.modules[__name__])
     sys.exit(main())

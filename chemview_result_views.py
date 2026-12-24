@@ -1195,12 +1195,19 @@ class ResultsController:
         add_item(detail, Message("标准（32）", "Standard (32)"), 32)
         add_item(detail, Message("精细（64）", "Detailed (64)"), 64)
         detail.setCurrentIndex(detail.findData(self.main.view.iso_detail))
+        preview = QTimer(dialog)
+        preview.setSingleShot(True)
+        preview.setInterval(85)
 
         def update():
+            preview.stop()
             axis = plane.currentIndex()
             other = [i for i in range(3) if i != axis]
             volume = cube["data"][dataset.currentIndex()].transpose(2, 1, 0)
-            grid = np.take(volume, layer.value() - 1, axis=axis)
+            # np.take can copy the entire transposed volume on every keystroke.
+            index = [slice(None)] * 3
+            index[axis] = layer.value() - 1
+            grid = volume[tuple(index)]
             origin = cube["origin"] + (layer.value() - 1) * cube["steps"][axis]
             contour.filled = filled.isChecked()
             caption = Message("%s · 数据集 %d · 网格轴 %d · 第 %d 层",
@@ -1224,9 +1231,12 @@ class ResultsController:
             update()
 
         def change_surface():
+            if preview.isActive():
+                update()
             self.main.panel.cube_combo.setCurrentIndex(dataset.currentIndex())
             self.main.view.iso_detail = detail.currentData()
             self.main.set_cube_level(level.value())
+            self.main.view.iso_jobs.flush()
 
         def open_other():
             previous = self.main.view.cube
@@ -1236,6 +1246,8 @@ class ResultsController:
                 self.show_surfaces()
 
         def save():
+            if preview.isActive():
+                update()
             path, _ = QFileDialog.getSaveFileName(dialog, display(Message("保存等值线图")), "contour.png", "PNG (*.png)")
             if path and not contour.export_png(path):
                 QMessageBox.warning(dialog, display(Message("导出失败")), display(Message("无法保存图像。")))
@@ -1265,9 +1277,10 @@ class ResultsController:
         layout.addLayout(footer)
         filled.toggled.connect(update)
         plane.currentIndexChanged.connect(change_plane)
-        for widget in (dataset, layer, level):
-            signal = widget.currentIndexChanged if isinstance(widget, QComboBox) else widget.valueChanged
-            signal.connect(update)
+        dataset.currentIndexChanged.connect(update)
+        preview.timeout.connect(update)
+        for widget in (layer, level):
+            widget.valueChanged.connect(lambda _value: preview.start())
         change_plane()
         self.show(dialog)
 

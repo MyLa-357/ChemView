@@ -11,12 +11,26 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 ## 快速开始
 
 1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [Windows 1.0.01](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
-2. 将压缩包完整解压到本地文件夹，保留 `ChemView.exe` 旁的 `_internal` 和 `third-party` 目录。双击 `ChemView.exe` 即可启动，无需另装 Python。
+2. 将压缩包完整解压到本地文件夹，保留 `ChemView.exe` 旁的 `_internal`、`third-party` 和 `model` 目录。双击 `ChemView.exe` 即可启动，无需另装 Python。
 3. 点击水分子示例，或直接把文件拖到工作台。可在 **View → Language** 切换界面语言。
 
 如果 Windows 提示缺少 MSVCP140.dll 或 VCRUNTIME140.dll，请安装 [Microsoft Visual C++ v14 x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist/)。
 
 > 关键几何参数和轨道结论，务必回到原始输出文件交叉核对，别只信渲染图。
+
+## 示例与模板
+
+[model 目录](model/) 随源码和 Windows 版一同提供。可以将下面的示例拖到工作台中打开。
+
+| 想查看的内容 | 示例文件 |
+|---|---|
+| 水分子的三维结构 | [HOH.xyz](model/templates/xyz/HOH.xyz) |
+| 苯的波函数 | [benzene.fch](model/benzene.fch) |
+| IRC 反应路径 | [DA_IRC.out](model/IRC/DA_IRC.out) |
+
+[模板清单](model/templates/README.txt)列出了 13 个小分子的来源、分子式和电荷。模板中的 CIF、POSCAR 与 XSF 使用人为设置的 25 Å 立方晶胞，仅供导入测试。GJF 是未运行的示例输入。
+
+Multiwfn 示例中的脚本和辅助工具供手动使用。浏览结构无需运行这些文件。来源及引用要求见[第三方组件说明](THIRD_PARTY_NOTICES.md)。
 
 ## 工作台功能
 
@@ -66,7 +80,7 @@ py -3.13 -m venv .venv
 ```powershell
 .\.venv\Scripts\python.exe output\manual\build_html.py
 .\.venv\Scripts\python.exe -m PyInstaller ChemView.spec
-Copy-Item -LiteralPath 'third-party','THIRD_PARTY_NOTICES.md','发布前核查.md' -Destination 'dist\ChemView' -Recurse -Force
+Copy-Item -LiteralPath 'model','third-party','THIRD_PARTY_NOTICES.md','发布前核查.md' -Destination 'dist\ChemView' -Recurse -Force
 ```
 
 构建产物位于 `dist\ChemView`。请保留完整目录。已打包的 1.0.01 版本及其校验信息见 [Windows 分支](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
@@ -75,4 +89,4 @@ Copy-Item -LiteralPath 'third-party','THIRD_PARTY_NOTICES.md','发布前核查.m
 
 - 需要外部分析时单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。转换 CHK 时需要 Gaussian 的 formchk，使用外部光线追踪时还需要 VMD 与 Tachyon。下载包不附带这些程序。
 - SI 本地提取可离线使用。启用 AI 提取前，将 `SI_API_KEY`、`SI_API_BASE` 和 `SI_MODEL` 配置为环境变量。调用接口会向所选服务发送选中页面的文本。
-- 公开下载包不包含 V5 研究库、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。
+- 公开下载包不包含 V5 研究库、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地 AI 模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。

@@ -1,0 +1,21 @@
+data_ACT
+_cell_length_a 25
+_cell_length_b 25
+_cell_length_c 25
+_cell_angle_alpha 90
+_cell_angle_beta 90
+_cell_angle_gamma 90
+_symmetry_space_group_name_H-M 'P 1'
+loop_
+_atom_site_label
+_atom_site_type_symbol
+_atom_site_fract_x
+_atom_site_fract_y
+_atom_site_fract_z
+C1 C 0.466285714 0.500000000 0.500000000
+O2 O 0.441885714 0.542240000 0.500000000
+O3 O 0.441885714 0.457760000 0.500000000
+C4 C 0.526565714 0.500000000 0.500000000
+H5 H 0.541125714 0.500000000 0.541120000
+H6 H 0.541125714 0.464400000 0.479440000
+H7 H 0.541125714 0.535600000 0.479440000

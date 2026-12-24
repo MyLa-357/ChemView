@@ -3,3 +3,5 @@
 *.png binary
 *.otf binary
 *.ico binary
+model/** linguist-vendored
+model/**/*.exe binary

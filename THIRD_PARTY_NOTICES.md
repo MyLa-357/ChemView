@@ -46,3 +46,8 @@ AI 结构助手从文本型 SI PDF 提取文本使用 pypdf，采用 BSD 3-Claus
 
 使用 Multiwfn 生成科研结果时，按作者要求引用两篇程序论文。 [Lu 与 Chen，2012](https://doi.org/10.1002/jcc.22885) · [Lu，2024](https://doi.org/10.1063/5.0216272) · [Multiwfn 下载与引用](http://sobereva.com/multiwfn/)
 
+
+## model 示例与小分子模板
+
+- `model/` 下除 `templates/` 外的 1,104 个文件来自 Multiwfn 2026.12.8 Win64 发行包的 `examples` 目录，保留了原文件名和内容。参阅[随包许可与引用说明](third-party/licenses/Multiwfn-LICENSE.txt)。所附 `IRC/IRCsplit.exe` 是示例辅助程序，同目录有其 Fortran 源文件。ChemView 本身无需运行该程序即可查看结构。
+- `model/templates/` 中的 13 个小分子来自 RCSB PDB Chemical Component Dictionary。原始理想坐标的下载链接及各格式的转换说明见[模板清单](model/templates/README.txt)。请注意区分理想坐标、导入测试用晶胞与实际测定的晶体结构。

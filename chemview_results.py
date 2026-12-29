@@ -248,7 +248,9 @@ def irc_geometry_map(lines, frames, start, end, rows):
             directions.setdefault(path, set()).add(pending[1])
         if frame_index >= 0 and frame_lines[frame_index] > previous:
             coordinate = 0.0 if number == 0 else None
-            for line in lines[index + 1:min(index + 7, end)]:
+            # Some Gaussian versions print the entire CURRENT STRUCTURE before NET.
+            limit=min(end,index+len(frames[frame_index]["atoms"])+40)
+            for line in lines[index+1:limit]:
                 if IRC_ACCEPTED_POINT.search(line) or IRC_DIRECTION.search(line):
                     break
                 if net := IRC_COORDINATE.search(line):

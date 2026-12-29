@@ -12,6 +12,7 @@ import sqlite3
 import struct
 import sys
 import numpy as np
+import chemview_audit as audit
 import chemview_iso_jobs as iso_jobs
 
 from chemview_i18n import (
@@ -63,7 +64,7 @@ from chemview_theme import (
 )
 from chemview_multiwfn import MultiwfnDialog
 from chemview_orbitals import OrbitalDialog, wavefunction_orbitals
-from chemview_orbital_surface import OrbitalColorDialog, OrbitalColors, paint_surface, surface_mesh
+from chemview_orbital_surface import OrbitalColorButton, OrbitalColors, paint_surface, surface_mesh
 from chemview_topology import wavefunction_atoms
 from chemview_si_dialog import StructureWorkspace
 from chemview_vibration import (
@@ -76,7 +77,7 @@ from chemview_research import (
 from chemview_rare_earth import RareEarthDialog
 
 
-KEINSCI_THREAD_URL = "http://bbs.keinsci.com/thread-4829-1-1.html"
+KEINSCI_FORUM_URL = "http://bbs.keinsci.com/forum.php"
 SCI_HUB_URL = "https://www.sci-hub.st/"
 
 
@@ -264,8 +265,8 @@ OPEN_FILE_EXTENSIONS = (TEXT_FILE_EXTENSIONS + MOLECULE_FILE_EXTENSIONS + materi
                         + CUBE_FILE_EXTENSIONS + crystal_files.EXTENSIONS + crystal_files.GRID_EXTENSIONS
                         + (view_file.EXTENSION,))
 OPEN_FILE_FILTER = Message(
-    "所有文件 (*.*);;晶体与材料 (*.cif *.vesta *.vst *.xsf *.axsf *.vasp POSCAR* CONTCAR* XDATCAR* OUTCAR* vasprun*.xml *.poscar *.contcar *.xdatcar *.outcar *.xsd *.xtd *.car *.arc);;分子与计算结果 (*.log *.out *.xyz *.fchk *.fch *.mol *.mol2 *.sdf *.gjf *.cube *.cub *.cvview)",
-    "All files (*.*);;Crystals (*.cif *.vesta *.vst *.xsf *.axsf *.vasp POSCAR* CONTCAR* XDATCAR* OUTCAR* vasprun*.xml *.poscar *.contcar *.xdatcar *.outcar *.xsd *.xtd *.car *.arc);;Molecules and results (*.log *.out *.xyz *.fchk *.fch *.mol *.mol2 *.sdf *.gjf *.cube *.cub *.cvview)",
+    "所有文件 (*.*);;晶体与材料 (*.cif *.vesta *.vst *.xsf *.axsf *.vasp POSCAR* CONTCAR* XDATCAR* OUTCAR* vasprun*.xml *.poscar *.contcar *.xdatcar *.outcar *.xsd *.xtd *.car *.arc);;分子与计算结果 (*.log *.out *.xyz *.fchk *.fch *.mol *.mol2 *.sdf *.pdb *.gjf *.cube *.cub *.cvview)",
+    "All files (*.*);;Crystals (*.cif *.vesta *.vst *.xsf *.axsf *.vasp POSCAR* CONTCAR* XDATCAR* OUTCAR* vasprun*.xml *.poscar *.contcar *.xdatcar *.outcar *.xsd *.xtd *.car *.arc);;Molecules and results (*.log *.out *.xyz *.fchk *.fch *.mol *.mol2 *.sdf *.pdb *.gjf *.cube *.cub *.cvview)",
 )
 MANUAL_FILE_NAME = "ChemView_使用说明书.html"
 
@@ -349,13 +350,13 @@ class StructureDropCard(QFrame):
 
 NUM = r"[-+]?\d*\.?\d+(?:[DdEe][-+]?\d+)?"
 ATOM_RE = re.compile(
-    r"^\s*(\d+)\s+(\d+)\s+(\d+)\s+(" + NUM + r")\s+(" + NUM + r")\s+(" + NUM + r")\s*$")
+    r"^\s*(\d+)\s+(-?\d+)\s+(-?\d+)\s+(" + NUM + r")\s+(" + NUM + r")\s+(" + NUM + r")\s*$")
 SCF_RE = re.compile(r"SCF Done:\s+E\([^)]*\)\s*=\s*(" + NUM + r")")
 SCF_DONE_RE = re.compile(
     r"SCF Done:\s+E\((?P<method>[^)]*)\)\s*=\s*(?P<energy>" + NUM +
     r")\s+A\.U\.\s+after\s+(?P<cycles>\d+)\s+cycles?", re.I)
 DIR_RE = re.compile(r"Point Number\s+(\d+)\s+in\s+(FORWARD|REVERSE)\s+path direction")
-FREQ_RE = re.compile(r"Frequencies\s*--\s+(.*)")
+FREQ_RE = audit.FREQUENCY_LINE
 IR_RE = re.compile(r"IR\s+Inten(?:sities)?\s*(?:\([^)]*\))?\s*--\s+(.*)", re.I)
 CHARGE_RE = re.compile(r"Charge =\s*(-?\d+)\s+Multiplicity =\s*(\d+)")
 STOICH_RE = re.compile(r"Stoichiometry\s+(\S+)")
@@ -407,10 +408,15 @@ def z_from_symbol(sym):
     return SYMBOL_Z.get(cap, 0)
 
 
+import chemview_interact as interact
+
+
 def make_bonds(atoms):
     n = len(atoms)
     if n < 2:
         return []
+    if n > 1000 or any(a[0]<=0 for a in atoms):
+        return audit.spatial_bonds(atoms,RADII)
     xyz = np.asarray(atoms, dtype=float)[:, 1:4]
     radii = np.asarray([RADII.get(atom[0], .9) for atom in atoms])
     indices = np.arange(n)
@@ -429,14 +435,14 @@ def line_of(text, pos):
     return text.count("\n", 0, pos) + 1
 
 
-def parse_thermo(text):
+def parse_thermo(text, line_offset=0):
     result = {}
     for key, label in THERMO_LABELS:
         pattern = re.escape(label) + r"\s*(" + NUM + r")"
         found = list(re.finditer(pattern, text))
         if found:
             m = found[-1]
-            result[key] = {"value": to_float(m.group(1)), "line": line_of(text, m.start())}
+            result[key] = {"value": to_float(m.group(1)), "line": line_offset + line_of(text, m.start())}
     return result
 
 
@@ -512,6 +518,8 @@ def parse_mode_block(lines, freq_idx, n_modes):
     vecs = [[] for _ in range(n_modes)]
     header = None
     for j in range(freq_idx + 1, min(freq_idx + 12, len(lines))):
+        if FREQ_RE.match(lines[j]):
+            break
         if re.search(r"Atom\s+AN", lines[j], re.I):
             header = j
             break
@@ -530,12 +538,10 @@ def parse_mode_block(lines, freq_idx, n_modes):
             break
         for k in range(n_modes):
             vecs[k].append(tuple(nums[k * 3:k * 3 + 3]))
-        if len(vecs[0]) > 300:
-            break
     return vecs
 
 
-def parse_frequencies(text):
+def parse_frequencies(text, line_offset=0):
     lines = text.splitlines()
     rows = []
     for i, raw in enumerate(lines):
@@ -548,6 +554,8 @@ def parse_frequencies(text):
             continue
         irs = []
         for j in range(i + 1, min(i + 8, len(lines))):
+            if FREQ_RE.match(lines[j]):
+                break
             im = IR_RE.search(lines[j])
             if im:
                 try:
@@ -562,15 +570,14 @@ def parse_frequencies(text):
                 "freq": freq,
                 "ir": irs[k] if k < len(irs) else None,
                 "imag": freq < 0,
-                "line": i + 1,
+                "line": line_offset + i + 1,
                 "disp": disps[k] if k < len(disps) else [],
             })
     return rows
 
 
-def common_meta(text):
+def common_meta(lines):
     method = ""
-    lines = text.splitlines()
     for i, line in enumerate(lines[:250]):
         if re.match(r"^\s*#p?\s", line):
             parts = [line.strip()]
@@ -581,35 +588,46 @@ def common_meta(text):
             method = " ".join(parts)
             break
     cm = CHARGE_RE.search("\n".join(lines[:800]))
-    charge, mult = (int(cm.group(1)), int(cm.group(2))) if cm else (0, 1)
+    charge, mult = (int(cm.group(1)), int(cm.group(2))) if cm else (None, None)
     sm = STOICH_RE.search("\n".join(lines[:800]))
     stoich = sm.group(1) if sm else ""
-    freq_rows = parse_frequencies(text)
-    thermo = parse_thermo(text)
-    return method, charge, mult, stoich, freq_rows, thermo
+    return method, charge, mult, stoich
 
 
-def extract_orientations(lines):
-    starts = [i for i, line in enumerate(lines) if "Input orientation:" in line]
-    if not starts:
-        starts = [i for i, line in enumerate(lines) if "Standard orientation:" in line]
+def extract_orientations(lines, boundaries=()):
+    # The preferred orientation can change from one Link1 job to the next.
+    starts, lo = [], 0
+    for hi in [*boundaries, len(lines)]:
+        inputs = [i for i in range(lo, hi) if "Input orientation:" in lines[i]]
+        starts.extend(inputs or [i for i in range(lo, hi) if "Standard orientation:" in lines[i]])
+        lo = hi + 1
     return starts
 
 
 def parse_gaussian(text, name):
     lines = text.splitlines()
-    method, charge, mult, stoich, freq_rows, thermo = common_meta(text)
-    starts = extract_orientations(lines)
+    method, charge, mult, stoich = common_meta(lines)
     has_irc = any(DIR_RE.search(line) for line in lines)
     frames = []
-    last_energy = None
-    last_scf_line = None
+    boundaries=[i for i,line in enumerate(lines) if audit._START.match(line) or
+                "Normal termination of Gaussian" in line or "Error termination" in line]
+    starts = extract_orientations(lines, boundaries)
+    import bisect
     for k, start in enumerate(starts):
         atoms = [[int(m[2]), to_float(m[4]), to_float(m[5]), to_float(m[6])]
                  for _, m in result_reader.table_lines(lines, start + 1, ATOM_RE.fullmatch)]
         if not atoms:
             continue
+        probes=[a[1:] for a in atoms if a[0]==0]
+        source_ids=[i+1 for i,a in enumerate(atoms) if a[0]>0] if any(a[0]<=0 for a in atoms) else None
+        if source_ids is not None:
+            atoms=[a for a in atoms if a[0]>0]
+        if not atoms:
+            continue
+        job=bisect.bisect_right(boundaries,start)
         end = starts[k + 1] if k + 1 < len(starts) else len(lines)
+        if job<len(boundaries):
+            end=min(end,boundaries[job])
         energy, scf_line = None, None
         for j in range(start, end):
             sm = SCF_RE.search(lines[j])
@@ -617,10 +635,10 @@ def parse_gaussian(text, name):
                 energy = to_float(sm.group(1))
                 scf_line = j + 1
                 break
-        if energy is None:
-            energy, scf_line = last_energy, last_scf_line
-        if energy is not None:
-            last_energy, last_scf_line = energy, scf_line
+        reused = False
+        if energy is None and frames and frames[-1]["segment"]==job and frames[-1]["atoms"]==atoms and frames[-1].get("probes")==probes:
+            energy,scf_line=frames[-1]["energy"],frames[-1]["scfLine"]
+            reused=energy is not None
         label = ("TS (point 0)" if (k == 0 and has_irc) else
                  ("final geometry" if (k == len(starts) - 1 and has_irc)
                   else "Step %d" % (k + 1)))
@@ -633,7 +651,8 @@ def parse_gaussian(text, name):
                 break
         frames.append({
             "label": label,
-            "energy": round(energy, 8) if energy is not None else None,
+            "energy": energy, "segment":job, "energy_repeated":reused,
+            "probes":probes, "source_indices":source_ids,
             "scfLine": scf_line,
             "line": start + 1,
             "atoms": atoms,
@@ -647,10 +666,42 @@ def parse_gaussian(text, name):
     endings = list(re.finditer(r"^\s*(Normal termination of Gaussian[^\n]*|Error termination[^\n]*)",
                               text, re.MULTILINE))
     scf = ce.scf_segments(text)
+    last_start,exit_flag = audit.last_segment(text)
+    if last_start:
+        final_lines=text[last_start:].splitlines()[:1000]
+        final_header="\n".join(final_lines)
+        cm=CHARGE_RE.search(final_header)
+        charge,mult=(int(cm[1]),int(cm[2])) if cm else (None,None)
+        st=STOICH_RE.search(final_header)
+        stoich=st[1] if st else ""
+        route=next((i for i,l in enumerate(final_lines) if re.match(r"^\s*#[pnt]?\s",l,re.I)),None)
+        if route is not None:
+            parts=[]
+            for line in final_lines[route:route+12]:
+                if not line.strip() or line.strip().startswith("-----"):break
+                parts.append(line.strip())
+            method=" ".join(parts)
+    thermo = parse_thermo(text[last_start:], line_of(text, last_start) - 1)
+    source = audit.gaussian_frequency_block(text)
+    freq_rows, freq_frame, freq_thermo = [], None, {}
+    if source:
+        table = text[source.start:source.end]
+        freq_rows = parse_frequencies(table, source.line - 1)
+        if freq_rows:
+            span = (freq_rows[0]["line"], freq_rows[-1]["line"])
+            freq_frame, = result_reader.geometry_by_log_ranges(lines, frames, [span])
+            if freq_frame is not None and frames[freq_frame]["line"] < line_of(text, source.job_start):
+                freq_frame = None
+            if source.normal and source.start < last_start:
+                # Keep the earlier table separate from the final job's energy.
+                freq_thermo = parse_thermo(table, source.line - 1)
     return {
+        "unfinished":exit_flag is not True,
         "name": name, "type": "Gaussian log", "method": method, "charge": charge,
         "mult": mult, "stoich": stoich,
         "freqRows": freq_rows, "freqs": [r["freq"] for r in freq_rows],
+        "freqFrame": freq_frame, "freqNormal": bool(source and source.normal),
+        "freqThermo": freq_thermo,
         "thermo": thermo, "frames": frames, "defaultFrame": max(0, default),
         "orbitals": ce.parse_orbital_energies(text),
         "scfSegments": [points for points, _, _ in scf],
@@ -669,7 +720,8 @@ def parse_orca(text, name):
     frames = []
     for k, start in enumerate(starts):
         atoms = []
-        for line in lines[start + 1:start + 200]:
+        for row in range(start+1,starts[k+1] if k+1<len(starts) else len(lines)):
+            line=lines[row]
             if not line.strip():
                 if atoms:
                     break
@@ -691,9 +743,11 @@ def parse_orca(text, name):
                 "energy": energy, "scfLine": energy_line, "line": start + 1,
                 "atoms": atoms, "bonds": make_bonds(atoms),
             })
+    from chemview_research import parse_job
+    job=parse_job(name,text)
     return {
-        "name": name, "type": "ORCA out", "method": "", "charge": 0, "mult": 1,
-        "stoich": "", "freqRows": [], "freqs": [], "thermo": {}, "frames": frames,
+        "name": name, "type": "ORCA out", "method": job.method, "charge":job.charge,"mult":job.mult,
+        "stoich": "", "freqRows": [], "freqs": job.freqs, "thermo": {}, "frames": frames,
         "defaultFrame": max(0, len(frames) - 1), "orbitals": {},
         "scfSegments": [], "dipole": None, "excited": [], "abstract": {},
     }
@@ -749,7 +803,7 @@ def parse_xyz(text, name):
             if cell:
                 frames[-1]["cell"] = cell
     return {
-        "name": name, "type": "XYZ", "method": "", "charge": 0, "mult": 1,
+        "name": name, "type": "XYZ", "method": "", "charge": None, "mult": None,
         "stoich": "", "freqRows": [], "freqs": [], "thermo": {}, "frames": frames,
         "defaultFrame": 0, "orbitals": {}, "scfSegments": [],
         "dipole": None, "excited": [],
@@ -938,6 +992,7 @@ def parse_content(text, name):
         ) % (ext or Message("无扩展名", "no extension")))
     if ext in CUBE_FILE_EXTENSIONS:
         cube = ce.parse_cube(name, text=text, name=os.path.basename(str(name)))
+        identify_orbital_cube(cube)
         atoms = cube["atoms"]
         frame = {"label": cube["comment"] or Message("Cube 结构", "Cube geometry"),
                  "energy": None, "scfLine": None, "line": 1,
@@ -960,7 +1015,7 @@ def parse_content(text, name):
     head = "\n".join(text.splitlines()[:250]).upper()
     if re.search(r"^\s*(?:\*+\s*)?AMPAC\b", head, re.MULTILINE):
         return parse_ampac(text, name)
-    if 'ORCA' in head and 'CARTESIAN COORDINATES (ANGSTROEM)' in text:
+    if 'CARTESIAN COORDINATES (ANGSTROEM)' in text and ('ORCA' in head or 'FINAL SINGLE POINT ENERGY' in text or 'O   R   C   A' in head):
         return parse_orca(text, name)
     return parse_gaussian(text, name)
 
@@ -1028,6 +1083,15 @@ def measurement_text(atoms, indices, *, reference=None):
         reference = "–".join(str(i + 1) for i in indices)
     result = "—" if value is None else (f"{value:.4f} Å" if len(indices) == 2 else f"{value:.2f}°")
     return f"{reference}  ·  {result}" if reference else result
+
+
+def identify_orbital_cube(cube):
+    """Apply the same field test to standalone cubes and overlays."""
+    if cube.get("field") or not cube.get("dataset_ids"):
+        return
+    label = (cube.get("comment", "") + " " + cube.get("name", "")).replace("_", " ")
+    if re.search(r"(?i)\b(?:orbitals?|MO|HOMO|LUMO)\d*\b", label):
+        cube["field"] = "orbital"
 
 
 def surface_key(cube, dataset, level, detail, positive, negative, esp):
@@ -1098,6 +1162,7 @@ class MolView(QWidget):
         self.bond_overrides = {}
         self._automatic_bond_orders = {}
         self.measurements = []
+        interact.reset(self)
         self.charge_overlay = None
         self.cavity_overlay = None
         self.aim_overlay = None
@@ -1215,6 +1280,7 @@ class MolView(QWidget):
     def reset_styles_for_changed_atoms(self, before, after):
         if [atom[0] for atom in before] != [atom[0] for atom in after]:
             self.atom_styles.clear()
+            interact.reset(self)
             self.clear_selection()
 
     def current(self):
@@ -1364,6 +1430,7 @@ class MolView(QWidget):
         self.update()
 
     def set_hydrogens_hidden(self, hidden):
+        self.smart_h = False
         self.hide_hydrogens = hidden
         self.update()
 
@@ -1466,8 +1533,7 @@ class MolView(QWidget):
     def visible_atom_indices(self, atoms):
         if not self.show_atoms:
             return []
-        return [i for i, atom in enumerate(atoms)
-                if not self.hide_hydrogens or atom[0] != 1 or i in self.shown_hydrogens]
+        return interact.visible(self,atoms)
 
     def atom_at(self, pos, padding, minimum):
         frame = self.current()
@@ -1487,15 +1553,17 @@ class MolView(QWidget):
         if (self.use_skin_image and self._background is None
                 and QApplication.instance().property(SKIN_IMAGE_PROPERTY) is not None):
             background.setAlpha(145)
+        self.pin_boxes = {}
         self._pts, self._atom_radii = self.draw_scene(
             p, self.width(), self.height(), background=background,
             screen=True, dragging=self.moved and self.drag_button != Qt.MouseButton.NoButton)
+        interact.draw_tool(self,p)
 
     def draw_scene(self, p, W, H, *, background, show_info=True, show_selection=True, show_measurements=True,
                    dragging=False, screen=False):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
-        if background is not None:
+        if background is not None and not hasattr(self,"export_surfaces"):
             p.fillRect(QRectF(0, 0, W, H), background)
         dark_background = background is not None and background.lightnessF() < 0.45
         selection_ink = QColor('#ffc067' if dark_background else '#ad440d')
@@ -1555,6 +1623,10 @@ class MolView(QWidget):
                          for pt in grid_corners)
             max_r = max(max_r, grid_r)
         scale = min(W, H) * 0.36 / max(max_r, 0.9) * self.zoom
+        if getattr(self,"uniform_scale",None):
+            scale=self.uniform_scale
+        if self.show_probes and frame.get("probes"):
+            interact.draw_probes(self,p,frame["probes"],(cx,cy,cz),W,H,scale)
         if self.crystal_layers:
             def project_face(xyz):
                 return self.project(xyz - (cx, cy, cz), W, H, scale)
@@ -1594,6 +1666,9 @@ class MolView(QWidget):
             colors = [lighten(QColor('#bf3142' if value < 0 else '#2156ad'),
                               0.82 * (1 - abs(value)/bound) if bound else 0.82)
                       for value in values]
+        for i,code in self.atom_ink.items():
+            if 0<=i<n and charge is None:
+                colors[i]=QColor(code)
         selected_set = set(selected)
         styles = [self.atom_styles.get(i, self.molecule_style) for i in range(n)]
         labels = [self.atom_label(i, atom[0]) for i, atom in enumerate(atoms)]
@@ -1610,7 +1685,9 @@ class MolView(QWidget):
             camera = iso_jobs.Camera(tuple(self.rotation_matrix), (cx, cy, cz), scale,
                 ((.5 + self._pan.x()) * W, (.5 + self._pan.y()) * H), W, H, self.devicePixelRatioF(),
                 self.orbital_colors, self.cube.get("field") == "esp", dragging)
-            if screen:
+            if hasattr(self,"export_surfaces"):
+                self.export_surfaces.append((surface,camera))
+            elif screen:
                 self.iso_jobs.paint(p, surface, camera)
             else:
                 iso_jobs.draw_surface(p, surface, camera)
@@ -1622,6 +1699,7 @@ class MolView(QWidget):
                            if a in selected_set and b in selected_set}
         self.draw_bonds(p, bonds, centers, colors, styles, scale, dark_background,
                         selection_pairs, selection_ink)
+        p.setOpacity(1.)
         if selection_pairs:
             connected = {tuple(sorted((i, j))) for i, j, _ in bonds}
             unconnected = selection_pairs - connected
@@ -1632,7 +1710,9 @@ class MolView(QWidget):
                 p.drawLine(centers[a], centers[b])
         for i in sorted(visible, key=lambda i: pts[i][2]):
             center, r, base = centers[i], radii[i], colors[i]
+            p.setOpacity(self.atom_alpha.get(i,1.))
             self.draw_atom(p, center, r, base, styles[i], dark_background)
+            p.setOpacity(1.)
             if motion and self.vib_weights[i] >= RELATIVE_HIGHLIGHT:
                 if self.show_vib_paths:
                     start, end = (QPointF(*self.project((x - cx, y - cy, z - cz), W, H, scale)[:2])
@@ -1675,12 +1755,12 @@ class MolView(QWidget):
         if self.show_axes:
             self.draw_axes(p, W, H, dark_background)
         if show_measurements and self.measurements:
-            self.draw_measurements(p, frame["atoms"], atoms, centers, visible_set, W, H, dark_background)
+            self.draw_measurements(p, frame["atoms"], atoms, centers, visible_set, W, H, dark_background, screen)
         if show_info:
             self.draw_scene_info(p, frame, atoms, active, W, foreground)
         return pts, radii
 
-    def draw_measurements(self, painter, original_atoms, atoms, centers, visible, width, height, dark):
+    def draw_measurements(self, painter, original_atoms, atoms, centers, visible, width, height, dark, screen=False):
         ink = QColor("#f6ce76" if dark else "#774800")
         fill = QColor("#29271e" if dark else "#fff7dc")
         painter.setFont(ce.ui_font_rel(0, True))
@@ -1695,6 +1775,8 @@ class MolView(QWidget):
             painter.setPen(QPen(ink, 1.5, Qt.PenStyle.DashLine))
             painter.drawPolyline(points)
             center = sum(points[1:], points[0]) / len(points)
+            dx,dy=self.pin_shift.get(tuple(indices),(0.,0.))
+            center+=QPointF(dx*width,dy*height)
             w = metrics.horizontalAdvance(value) + 12
             h = metrics.height() + 6
             x = min(max(2, center.x() - w / 2), max(2, width - w - 2))
@@ -1704,6 +1786,8 @@ class MolView(QWidget):
                 if 0 <= box.y() and box.bottom() <= height and not any(
                         box.intersects(placed) for placed, _ in labels):
                     labels.append((box, value))
+                    if screen:
+                        self.pin_boxes[tuple(indices)]=box
                     break
         for box, value in labels:
             painter.setPen(QPen(ink, 1))
@@ -1760,6 +1844,12 @@ class MolView(QWidget):
         for i, j, order in bonds:
             a, b = centers[i], centers[j]
             start_pen, end_pen = pens[i], pens[j]
+            ink=self.bond_ink.get(tuple(sorted((i,j))))
+            p.setOpacity(min(self.atom_alpha.get(i,1.),self.atom_alpha.get(j,1.)))
+            if ink:
+                start_pen,end_pen=QPen(start_pen),QPen(end_pen)
+                start_pen.setColor(QColor(ink))
+                end_pen.setColor(QColor(ink))
             strokes = BOND_STROKES[order]
             rails = [(a, b)]
             if len(strokes) > 1:
@@ -1985,6 +2075,8 @@ class MolView(QWidget):
                 hud.append(Message("等值面 · %d 个面片") % len(self.iso_triangles))
         if self.aim_overlay and self.aim_overlay[0] is frame:
             hud.append(Message("AIM · %d 个临界点", "AIM · %d critical points") % len(self.aim_overlay[1]))
+        if frame.get("probes"):
+            hud.append(Message("Bq 采样点 %d · 不计入原子", "Bq probes %d · excluded from atoms") % len(frame["probes"]))
         if self.charge_overlay and self.charge_overlay[0] == self.idx:
             _, method, _, bound = self.charge_overlay
             hud.append(Message("%s / e · 红色负电荷 · 蓝色正电荷 · 色标 ±%.4g") % (method, bound))
@@ -2033,6 +2125,8 @@ class MolView(QWidget):
         return image
 
     def mousePressEvent(self, e):
+        if interact.pointer(self,e,"Press"):
+            return
         self.drag_button = e.button()
         self.moved = False
         self.last = e.position()
@@ -2041,6 +2135,8 @@ class MolView(QWidget):
         e.accept()
 
     def mouseMoveEvent(self, e):
+        if interact.pointer(self,e,"Move"):
+            return
         pos = e.position()
         if self.drag_button != Qt.MouseButton.NoButton:
             if not self.moved and max(abs(pos.x() - self.press_at.x()),
@@ -2075,6 +2171,8 @@ class MolView(QWidget):
         e.accept()
 
     def mouseReleaseEvent(self, e):
+        if interact.pointer(self,e,"Release"):
+            return
         self.drag_button = Qt.MouseButton.NoButton
         if self.pick_atoms and e.button() == Qt.MouseButton.LeftButton and not self.moved:
             self._pick_atom(e.position(), self.press_mods)
@@ -2361,7 +2459,7 @@ class DataPanel(QWidget):
         self.iso_neg = text_widget(QCheckBox, Message("负相位"))
         self.iso_neg.setChecked(True)
         self.iso_label = QLabel("0.02")
-        self.orbital_colors_btn = text_widget(QPushButton, Message("轨道配色…", "Orbital Colors…"))
+        self.orbital_colors_btn = OrbitalColorButton(compact=True)
         self.orbital_colors_btn.hide()
         self.cube_combo = QComboBox()
         self.cube_combo.setMinimumWidth(90)
@@ -2413,6 +2511,9 @@ class DataPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(7)
         layout.addWidget(self.tabs, 1)
+        self.freq_source = QLabel()
+        self.freq_source.setWordWrap(True)
+        layout.addWidget(self.freq_source)
         for _, controls in self.tab_controls:
             layout.addWidget(controls)
         self.tabs.currentChanged.connect(self.update_tab_controls)
@@ -2438,6 +2539,8 @@ class DataPanel(QWidget):
         return row
 
     def update_tab_controls(self, index):
+        self.freq_source.setVisible(bool(self.freq_source.text()) and
+                                    index in (self.tab_index["freq"], self.tab_index["ir"]))
         for keys, controls in self.tab_controls:
             controls.setVisible(any(index == self.tab_index[key] for key in keys))
 
@@ -2547,8 +2650,22 @@ class DataPanel(QWidget):
     def is_minimum_energy(self, energy):
         return self.minimum_energy is not None and energy == self.minimum_energy
 
+    def frequency_note(self):
+        rows = (self.data or {}).get("freqRows", [])
+        if not rows:
+            return Message("")
+        step = self.data.get("freqFrame")
+        label = (Message("Step %d") % (step + 1) if step is not None else
+                 Message("未匹配结构", "No matching geometry"))
+        note = Message("振动来源 · %s · 原文第 %d 行", "Vibrations · %s · line %d") % (label, rows[0]["line"])
+        if not self.data.get("freqNormal", True):
+            note += Message(" · 未正常结束，数据可能不全", " · Incomplete job, check modes")
+        return note
+
     def update_freq(self):
         rows = self.data.get("freqRows", []) if self.data else []
+        bind_text(self.freq_source, "setText", self.frequency_note())
+        self.update_tab_controls(self.tabs.currentIndex())
         self.freq_body.setCurrentIndex(int(bool(rows)))
         self.vib_btn.setEnabled(bool(rows))
         self.locate_btn.setEnabled(bool(rows))
@@ -2621,11 +2738,15 @@ class DataPanel(QWidget):
         add(Message("化学计量: %s") % (self.data.get("stoich") or "—"))
         add(Message("帧数: %d    频率数: %d") % (len(self.data.get("frames", [])),
                                       len(self.data.get("freqs", []))))
+        if self.data.get("freqRows"):
+            add(self.frequency_note())
         termination = self.data.get("termination")
         if self.data.get("parse_note"):
             add(self.data["parse_note"])
         if self.data.get("energy_kind"):
             add(Message("能量类型: %s", "Energy type: %s") % self.data["energy_kind"])
+        if self.data.get("unfinished"):
+            add(Message("最后任务未见正常终止，请复核。","No normal termination for final job. Review output."))
         if termination:
             add(Message("最后终止记录 · 第 %d 行 · %s") % (termination[1], termination[0]))
         energies = [frame for frame in self.data.get("frames", []) if frame.get("energy") is not None]
@@ -2680,20 +2801,20 @@ class DataPanel(QWidget):
                 (predicted["value"], predicted["line"]))
 
         add("")
-        add(Message("热化学（取日志中最后一次出现的值）",
-                    "Thermochemistry (last values in the log)"))
         thermo = self.data.get("thermo", {})
-        thermo_rows = []
-        for key, label in THERMO_LABELS:
-            if key in thermo:
-                thermo_rows.append((THERMO_NAMES.get(key, key),
-                                    "%.6f" % thermo[key]["value"], "Eh",
-                                    str(thermo[key]["line"])))
-        if thermo_rows:
-            blocks.append({"kind": "thermo", "rows": thermo_rows})
-        else:
+        earlier = self.data.get("freqThermo", {})
+        if not (thermo or earlier):
             add(Message("（文件里没有找到热化学数据）",
                         "(No thermochemistry data found)"))
+        for values, heading in (
+            (thermo, Message("热化学（末任务段）", "Thermochemistry (final job)")),
+            (earlier, Message("热化学（前序频率任务）", "Thermochemistry (earlier frequency job)")),
+        ):
+            if values:
+                add(heading)
+                thermo_rows = [(THERMO_NAMES.get(key, key), "%.6f" % values[key]["value"], "Eh",
+                                str(values[key]["line"])) for key, _ in THERMO_LABELS if key in values]
+                blocks.append({"kind": "thermo", "rows": thermo_rows})
 
         def render_text(lines):
             return "<pre style=\"%s margin: 0;\">%s</pre>" % (
@@ -3269,7 +3390,7 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setObjectName("chemviewWindow")
-        bind_text(self, "setWindowTitle", Message("ChemView · 计算化学工作台"))
+        bind_text(self, "setWindowTitle", Message("ChemView · 计算化学工作台", "ChemView · Computational Chemistry Workbench"))
         self.resize(1380, 850)
         self.document = self.empty_document = self.make_document()
         self.conv_dialog = None
@@ -3420,9 +3541,9 @@ class MainWindow(QMainWindow):
         self.editor_heading = ui_label(Message("文本编辑器"), "heading")
         editor_title.addWidget(self.editor_heading)
         self.editor_forum_btn = text_widget(QPushButton, Message("科音论坛", "Keinsci Forum"))
-        bind_text(self.editor_forum_btn, "setToolTip", Message("在默认浏览器中打开科音论坛帖子",
-                                                            "Open the Keinsci forum thread in your browser"))
-        self.editor_forum_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(KEINSCI_THREAD_URL)))
+        bind_text(self.editor_forum_btn, "setToolTip", Message("在默认浏览器中打开科音论坛首页",
+                                                            "Open the Keinsci Forum home page in your browser"))
+        self.editor_forum_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(KEINSCI_FORUM_URL)))
         editor_title.addWidget(self.editor_forum_btn)
         editor_title.addStretch(1)
         self.refresh_btn = text_widget(QPushButton, Message("刷新结构"))
@@ -3560,23 +3681,6 @@ class MainWindow(QMainWindow):
         actions.addStretch(1)
         intro.addLayout(actions)
         self.welcome_icons = [(open_btn, "open", True), (sample_btn, "sites", False)]
-        links = QHBoxLayout()
-        links.setSpacing(8)
-        for name, title, slot in (
-            ("library", Message("稀土配体库", "Rare Earth Ligands"), lambda: self.show_rare_earth("v5")),
-            ("crystal", Message("结构助手", "Structure Assistant"), self.show_structure_workspace),
-            ("manual", Message("使用说明书", "Manual"), self.show_manual),
-        ):
-            link = text_widget(QToolButton, title)
-            link.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            link.setIconSize(QSize(18, 18))
-            link.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-            link.clicked.connect(slot)
-            self.welcome_icons.append((link, name, False))
-            links.addWidget(link)
-        links.addStretch(1)
-        intro.addSpacing(4)
-        intro.addLayout(links)
         intro.addStretch(1)
 
         self.viewport = QStackedWidget()
@@ -3664,18 +3768,12 @@ class MainWindow(QMainWindow):
             menu, Message("保留显示的氢原子…", "Choose Hydrogen Atoms to Keep…"), self.choose_visible_hydrogens)
 
         menu.addSeparator()
-        self.ligand_marks_action = add_action(
-            menu, Message("识别并标注配体", "Identify and Label Ligands"), self.toggle_ligand_marks)
-        self.ligand_marks_action.setCheckable(True)
 
         def sync_display_options():
             for (key, _), action in zip(MOLECULE_STYLES, style_group.actions()):
                 action.setChecked(key == self.view.molecule_style)
             axes.setChecked(self.view.show_axes)
             cell.setChecked(self.view.show_cell)
-            self.ligand_marks_action.setChecked(bool(self.view.ligand_hits))
-            frame = self.view.current()
-            self.ligand_marks_action.setEnabled(bool(frame and frame["atoms"]))
 
         menu.aboutToShow.connect(sync_display_options)
 
@@ -3697,7 +3795,18 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         menubar = self.menuBar()
 
+        # Keep the complete navigation order here, including the studio menus.
+        menubar.setObjectName("workbenchMenus")
         file_menu = add_menu(menubar, Message("文件(&F)"))
+        edit_menu = add_menu(menubar, Message("编辑(&E)"))
+        view_menu = add_menu(menubar, Message("视图(&V)"))
+        results = add_menu(menubar, Message("结果(&R)"))
+        crystals = add_menu(menubar, Message("晶体(&C)", "&Crystal"))
+        research = add_menu(menubar, Message("研究(&S)", "Re&search"))
+        figures = add_menu(menubar, Message("绘图(&G)", "Fi&gures"))
+        tools_menu = add_menu(menubar, Message("工具(&U)"))
+        help_menu = add_menu(menubar, Message("帮助(&H)"))
+
         file_actions = {}
         for text, slot, shortcut in [
             (Message("打开…"), self.open_file, QKeySequence.StandardKey.Open),
@@ -3713,6 +3822,7 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         add_action(file_menu, Message("当前帧另存为 XYZ…"), self.save_frame_xyz)
         add_action(file_menu, Message("复制当前帧 XYZ"), self.copy_frame_xyz)
+        file_menu.addSeparator()
         add_action(file_menu, Message("保存当前视图…", "Save Current View…"), self.save_view_as)
         add_action(file_menu, Message("工作区…", "Workspace…"), self.show_workspace)
         file_menu.addSeparator()
@@ -3726,7 +3836,6 @@ class MainWindow(QMainWindow):
         self.restore_exit_prompt_action.setEnabled(self.close_behavior() != "ask")
         add_action(file_menu, Message("退出"), self.request_exit)
 
-        edit_menu = add_menu(menubar, Message("编辑(&E)"))
         for text, method, seq in [
             (Message("撤销"), "undo", QKeySequence.StandardKey.Undo),
             (Message("重做"), "redo", QKeySequence.StandardKey.Redo),
@@ -3735,6 +3844,8 @@ class MainWindow(QMainWindow):
             (Message("粘贴"), "paste", QKeySequence.StandardKey.Paste),
             (Message("全选"), "selectAll", QKeySequence.StandardKey.SelectAll),
         ]:
+            if method == "cut":
+                edit_menu.addSeparator()
             act = text_widget(QAction, text, self)
             act.triggered.connect(lambda checked=False, name=method: self.run_editor_command(name))
             act.setShortcut(seq)
@@ -3748,6 +3859,7 @@ class MainWindow(QMainWindow):
         replace_act.setShortcut(QKeySequence("Ctrl+H"))
         replace_act.triggered.connect(self.show_replace)
         edit_menu.addAction(replace_act)
+        edit_menu.addSeparator()
         refresh_act = text_widget(QAction, Message("刷新结构"), self)
         refresh_act.setShortcut(QKeySequence("Ctrl+Return"))
         refresh_act.triggered.connect(self.parse_current)
@@ -3758,60 +3870,64 @@ class MainWindow(QMainWindow):
         add_action(atom_menu, Message("反选原子", "Invert Atom Selection"), self.invert_atoms)
         add_action(atom_menu, Message("清空原子选择"), lambda: self.view.clear_selection())
 
-        g_menu = add_menu(menubar, Message("结果(&R)"))
-        for title, callback in [
-            (Message("任务摘要…", "Job Abstract…"), self.results.show_abstract),
-            (Message("电荷分布…"), self.results.show_charges),
-            (Message("导入原子电荷…", "Import Atomic Charges…"), self.results.show_imported_charges),
-            (Message("静电势 Cube…", "Electrostatic Potential Cube…"), self.results.show_esp),
-            (Message("分子表面静电势…", "Electrostatic Potential on Molecular Surface…"), self.results.show_esp_surface),
-            (Message("AIM / BCP 临界点…", "AIM / BCP Critical Points…"), self.results.show_aim),
-            (Message("PCM 溶剂化空腔…"), self.results.show_pcm),
-            (Message("原子属性…"), self.results.show_atoms),
-            (Message("等值面与等值线…"), self.results.show_surfaces),
-            (None, None),
-            ("NMR…", self.results.show_nmr),
-            (Message("ORD 旋光色散…"), self.results.show_ord),
-            (Message("振电光谱…"), self.results.show_vibronic),
-            (None, None),
-            (Message("分子组表…"), self.results.show_group),
-            (None, None),
-            (Message("势能面扫描…"), self.results.show_scan),
-            (Message("IRC / 反应路径…"), self.results.show_irc),
-            (Message("轨迹…"), self.results.show_trajectory),
-            (Message("结构优化…"), self.results.show_optimization),
-            (Message("能量图…"), self.results.show_energy),
-        ]:
-            if title is None:
-                g_menu.addSeparator()
-            else:
-                add_action(g_menu, title, callback)
-        ampac_menu = g_menu.addMenu("AMPAC")
+        # High-frequency inspections stay one click away. All other result
+        # commands are grouped by subject, with just one level of submenus.
+        add_action(results, Message("任务摘要…", "Job Summary…"), self.results.show_abstract)
+        energy_action = add_action(results, Message("能量图…"), self.results.show_energy)
+        add_action(results, Message("结构优化…"), self.results.show_optimization)
+        add_action(results, Message("IRC / 反应路径…"), self.results.show_irc)
+        add_action(results, Message("显示波函数轨道…", "Show Wavefunction Orbitals…"), self.show_orbitals)
+        results.addSeparator()
+
+        paths = add_menu(results, Message("热力学与路径", "Thermochemistry and Paths"))
+        add_action(paths, Message("热力学汇总表…", "Thermochemistry Summary…"), self.show_thermo_summary)
+        add_action(paths, Message("反应能量剖面…", "Reaction Energy Profile…"), self.show_reaction_profile)
+        add_action(paths, Message("势能面扫描…"), self.results.show_scan)
+        paths.addSeparator()
+        add_action(paths, Message("轨迹…"), self.results.show_trajectory)
+        add_action(paths, Message("跳转到 TS"), self.goto_ts)
+
+        atoms = add_menu(results, Message("原子与电荷", "Atoms and Charges"))
+        add_action(atoms, Message("原子属性…"), self.results.show_atoms)
+        add_action(atoms, Message("分子组表…"), self.results.show_group)
+        add_action(atoms, Message("显示 Z 矩阵…", "Show Z Matrix…"), self.show_zmatrix)
+        atoms.addSeparator()
+        add_action(atoms, Message("电荷分布…"), self.results.show_charges)
+        add_action(atoms, Message("导入原子电荷…", "Import Atomic Charges…"), self.results.show_imported_charges)
+
+        potential = add_menu(results, Message("静电势与拓扑", "Potential and Topology"))
+        add_action(potential, Message("静电势 Cube…", "Electrostatic Potential Cube…"), self.results.show_esp)
+        add_action(potential, Message("分子表面静电势…", "Surface Electrostatic Potential…"), self.results.show_esp_surface)
+        add_action(potential, Message("AIM / BCP 临界点…", "AIM / BCP Critical Points…"), self.results.show_aim)
+        add_action(potential, Message("PCM 溶剂化空腔…"), self.results.show_pcm)
+
+        surfaces = add_menu(results, Message("等值面与密度", "Surfaces and Density"))
+        add_action(surfaces, Message("等值面与等值线…"), self.results.show_surfaces)
+        add_action(surfaces, Message("NCI / RDG 与密度差…", "NCI / RDG and Density Difference…"), self.show_nci_dialog)
+        surfaces.addSeparator()
+        add_action(surfaces, Message("载入 Cube 等值面…"), self.load_cube)
+        add_action(surfaces, Message("清除 Cube 等值面"), self.clear_cube)
+
+        spectra = add_menu(results, Message("光谱", "Spectra"))
+        add_action(spectra, "NMR…", self.results.show_nmr)
+        add_action(spectra, Message("ORD 旋光色散…"), self.results.show_ord)
+        add_action(spectra, Message("振电光谱…"), self.results.show_vibronic)
+        results.addSeparator()
+        ampac_menu = results.addMenu("AMPAC")
         add_action(ampac_menu, Message("打开输出或归档…"), self.results.ampac_file)
         add_action(ampac_menu, Message("查看 AMPAC 结果…"), self.results.show_ampac)
-        g_menu.addSeparator()
-        add_action(g_menu, Message("实时查看输出…"), self.results.stream)
-        analysis_menu = add_menu(g_menu, Message("更多分析"))
-        add_action(analysis_menu, Message("载入 Cube 等值面…"), self.load_cube)
-        add_action(analysis_menu, Message("清除 Cube 等值面"), self.clear_cube)
-        add_action(analysis_menu, Message("NCI / RDG 与密度差…", "NCI / RDG and Density Difference…"), self.show_nci_dialog)
-        add_action(analysis_menu, Message("显示 Z 矩阵"), self.show_zmatrix)
-        add_action(analysis_menu, Message("显示波函数轨道…", "Show Wavefunction Orbitals…"), self.show_orbitals)
+        add_action(results, Message("实时查看输出…"), self.results.stream)
+
         conv_act = text_widget(QAction, Message("收敛曲线…"), self)
         conv_act.triggered.connect(self.open_convergence)
-        add_action(analysis_menu, Message("导出当前图表 PNG…"), self.export_plot)
-        analysis_menu.addSeparator()
-        add_action(analysis_menu, Message("反应能量剖面…", "Reaction Energy Profile…"), self.show_reaction_profile)
-        add_action(analysis_menu, Message("热力学汇总表…", "Thermochemistry Summary…"), self.show_thermo_summary)
-        add_action(analysis_menu, Message("跳转到 TS"), self.goto_ts)
 
-        crystals = add_menu(menubar, Message("晶体(&C)", "Crystal"))
         add_action(crystals, Message("打开晶体文件…", "Open Crystal File…"), self.open_crystal_file)
         self.crystal_action = add_action(crystals, Message("晶体工作台…", "Crystal Studio…"), self.show_crystal)
+        crystals.addSeparator()
         add_action(crystals, Message("叠加晶体网格…", "Overlay Crystal Grid…"), self.open_crystal_grid)
         self.grid_action = add_action(crystals, Message("网格切片与等值面…", "Grid Slices and Isosurfaces…"),
                                       self.results.show_surfaces)
-        view_menu = add_menu(menubar, Message("视图(&V)"))
+
         self.show_results_action = add_action(view_menu, Message("显示计算结果", "Show Calculation Results"))
         self.show_results_action.setCheckable(True)
         self.show_results_action.setChecked(True)
@@ -3819,7 +3935,15 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         add_action(view_menu, Message("居中所选原子", "Center Selected Atoms"), self.center_selected_atoms)
         add_action(view_menu, Message("结构对比与叠合…", "Compare and Overlay Structures…"), self.compare_structures)
+        spatial_menu = add_menu(view_menu, Message("三维工具", "3D Tools"))
         view_menu.addSeparator()
+        font_menu = add_menu(view_menu, Message("字体(&T)", "Font"))
+        # The Chinese version previously used Alt+T for the top-level Font menu.
+        # In English Alt+T belongs to Tools.
+        self.font_menu_key = QShortcut(QKeySequence("Alt+T"), self)
+        self.font_menu_key.setEnabled(not in_english())
+        self.font_menu_key.activated.connect(
+            lambda: font_menu.popup(menubar.mapToGlobal(menubar.actionGeometry(view_menu.menuAction()).bottomLeft())))
         theme_action = add_action(view_menu, Message("换肤…", "Appearance…"), self.show_themes)
         bind_text(theme_action, "setToolTip", Message("选择皮肤或自定义颜色", "Choose a theme or a custom color"))
         language_action = add_action(view_menu, Message("切换语言 · English", "Language · 中文"), self.toggle_language)
@@ -3833,46 +3957,41 @@ class MainWindow(QMainWindow):
         bind_text(self.action_editor, "setToolTip", Message("在工作台和文本编辑器之间切换（Ctrl+E）"))
         self.action_editor.toggled.connect(self.on_toggle_editor)
 
-        tools_menu = add_menu(menubar, Message("工具(&U)"))
         add_action(tools_menu, Message("结构助手…", "Structure Assistant…"), self.show_structure_workspace)
         add_action(tools_menu, Message("3D 结构编辑器…", "3D Structure Editor…"), self.show_structure_editor)
-        add_action(tools_menu, Message("CHK 转 FChK…", "CHK to FChK…"), self.convert_chk_to_fchk)
+        tools_menu.addSeparator()
         self.multiwfn_action = add_action(tools_menu, Message("Multiwfn 工作台…", "Multiwfn Workbench…"), self.show_multiwfn)
         bind_text(self.multiwfn_action, "setStatusTip", Message(
             "一键分析、手动选择 Multiwfn 功能或运行脚本", "Quick analyses, interactive Multiwfn menus and command scripts"))
-        add_action(tools_menu, Message("Python 控制台…", "Python Console…"), self.show_python_console)
+        add_action(tools_menu, Message("CHK 转 FChK…", "CHK to FChK…"), self.convert_chk_to_fchk)
+        tools_menu.addSeparator()
         periodic_action = add_action(tools_menu, Message("元素周期表…"), self.show_periodic_table)
         bind_text(periodic_action, "setStatusTip", Message("离线查询元素性质和比较周期趋势"))
         papers_action = add_action(tools_menu, Message("论文下载", "Paper Downloads"),
                                    lambda: QDesktopServices.openUrl(QUrl(SCI_HUB_URL)))
         bind_text(papers_action, "setStatusTip", Message("在浏览器中打开 Sci-Hub", "Open Sci-Hub in the browser"))
 
-        rare_menu = QMenu(self)
-        bind_text(rare_menu, "setTitle", Message("稀土数据库", "Rare Earth Database"))
-        sections = [
-            (Message("数据库首页…", "Database Home…"), "home"),
-            (Message("金属替换与 PNP 氢化…", "Metal Substitution and PNP Hydride…"), "match"),
-            (Message("稀土配体库 V5…", "Rare Earth Ligand Library V5…"), "v5"),
-            (Message("配体主动学习…", "Ligand Active Learning…"), "learn"),
-        ]
-        if not RareEarthDialog.has_web_library():
-            sections = [(Message("稀土配体库 · 结构与导入…", "Rare Earth Ligands · Structures and Import…"), "v5")]
-        for title, section in sections:
-            action = add_action(rare_menu, title,
-                                lambda checked=False, target=section: self.show_rare_earth(target))
-            bind_text(action, "setStatusTip",
-                      Message("检索、预览和导入配体结构。",
-                              "Search, preview and import ligand structures."))
+        tools_menu.addSeparator()
+        add_action(tools_menu, Message("Python 控制台…", "Python Console…"), self.show_python_console)
 
-        font_menu = add_menu(menubar, Message("字体(&T)"))
-        bigger = text_widget(QAction, Message("增大字号 (Ctrl+=)"), self)
+        from chemview_studio import install
+        install(self, spatial_menu, research, figures)
+        figures.addSeparator()
+        export_action = add_action(figures, Message("导出当前图表…", "Export Current Plot…"), self.export_plot)
+        bind_text(export_action, "setStatusTip", Message(
+            "将当前 IR、UV-Vis、SCF 或轨道能级图保存为 SVG、PDF 或 PNG",
+            "Save the current IR, UV-Vis, SCF or orbital energy plot as SVG, PDF or PNG"))
+
+
+        bigger = text_widget(QAction, Message("增大字号", "Increase Font Size"), self)
         bigger.setShortcut(QKeySequence("Ctrl+="))
         bigger.triggered.connect(self.font_bigger)
         font_menu.addAction(bigger)
-        smaller = text_widget(QAction, Message("减小字号 (Ctrl+-)"), self)
+        smaller = text_widget(QAction, Message("减小字号", "Decrease Font Size"), self)
         smaller.setShortcut(QKeySequence("Ctrl+-"))
         smaller.triggered.connect(self.font_smaller)
         font_menu.addAction(smaller)
+        font_menu.addSeparator()
         choose = text_widget(QAction, Message("选择字体和字号…"), self)
         choose.triggered.connect(self.choose_font)
         font_menu.addAction(choose)
@@ -3882,13 +4001,14 @@ class MainWindow(QMainWindow):
         default.triggered.connect(self.reset_font)
         font_menu.addAction(default)
 
-        help_menu = add_menu(menubar, Message("帮助(&H)"))
-        add_action(help_menu, Message("使用说明书（HTML）…", "User Manual (HTML)…"), self.show_manual)
-        add_action(help_menu, Message("操作说明"), self.show_help)
+        manual_action = add_action(help_menu, Message("使用说明书", "User Manual"), self.show_manual)
+        manual_action.setShortcut(QKeySequence.StandardKey.HelpContents)
+        help_menu.addSeparator()
         add_action(help_menu, Message("Qt 和第三方许可…", "Qt and Third-Party Licenses…"),
                    self.show_third_party_licenses)
 
         tb = bind_text(QToolBar(), "setWindowTitle", Message("工作台"))
+        tb.setObjectName("workbenchActions")
         tb.setMovable(False)
         tb.setFloatable(False)
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
@@ -3900,35 +4020,48 @@ class MainWindow(QMainWindow):
         self.wordmark = ui_label("ChemView", "heading")
         self.wordmark.setObjectName("wordmark")
         tb.addWidget(self.wordmark)
-        tb.addSeparator()
+        self.file_separator = tb.addSeparator()
         open_btn = QToolButton()
-        open_btn.setDefaultAction(file_actions["打开…"])
+        # The primary toolbar button needs a contrasting icon on its filled
+        # background. A default action would replace it on every language switch.
+        bind_text(open_btn, "setText", Message("打开", "Open"))
+        open_btn.clicked.connect(file_actions["打开…"].trigger)
         open_btn.setIconSize(tb.iconSize())
         open_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         open_btn.setProperty("primary", True)
         bind_text(open_btn, "setToolTip", Message("打开文件（Ctrl+O）"))
-        tb.addWidget(open_btn)
-        tb.addAction(file_actions["保存"])
+        self.toolbar_open = tb.addWidget(open_btn)
+        save_btn = QToolButton()
+        save_btn.setDefaultAction(file_actions["保存"])
+        self.toolbar_save = tb.addWidget(save_btn)
+        self.convergence_action = conv_act
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         tb.addWidget(spacer)
         self.rare_btn = QToolButton()
         bind_text(self.rare_btn, "setText", Message("稀土数据库", "Rare Earth Database"))
-        self.rare_btn.setMenu(rare_menu)
-        self.rare_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.rare_btn.clicked.connect(lambda: self.show_rare_earth())
         self.rare_btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         bind_text(self.rare_btn, "setToolTip", Message(
             "检索、预览和导入配体结构。",
             "Search, preview and import ligand structures."))
         tb.addWidget(self.rare_btn)
+        tb.addSeparator()
+        tb.addAction(self.calculations_action)
         bind_text(conv_act, "setToolTip", Message("打开优化 / SCF 收敛曲线与能量表"))
         tb.addAction(conv_act)
         tb.addAction(self.action_editor)
-        tb.addSeparator()
-        tb.addAction(theme_action)
+        # Collapse labels in this order, retaining the less obvious controls.
+        self.toolbar_buttons = (save_btn, tb.widgetForAction(self.action_editor),
+                                tb.widgetForAction(conv_act), tb.widgetForAction(self.calculations_action),
+                                self.rare_btn, open_btn)
+
         self.toolbar_icons = [*self.welcome_icons, (theme_action, "appearance", False),
-                              (file_actions["打开…"], "open", True), (file_actions["保存"], "save", False),
-                              (conv_act, "curve", False), (self.action_editor, "edit", False),
+                              (energy_action, "curve", False), (self.crystal_action, "crystal", False),
+                              (manual_action, "manual", False), (export_action, "export", False),
+                              (file_actions["打开…"], "open", False), (open_btn, "open", True),
+                              (file_actions["保存"], "save", False),
+                              (self.calculations_action,"sites",False), (conv_act, "curve", False), (self.action_editor, "edit", False),
                               (self.reset_btn, "reset", False), (self.fullscreen_btn, "screen", False),
                               (self.png_btn, "export", True), (self.crystal_btn, "crystal", True)]
         self.refresh_icons()
@@ -3938,15 +4071,38 @@ class MainWindow(QMainWindow):
         self.fit_toolbar()
 
     def fit_toolbar(self):
-        if not hasattr(self, "workbench_toolbar"):
+        if not hasattr(self, "toolbar_buttons"):
             return
-        # Preserve access to the appearance shortcut before Qt overflows the toolbar.
+        # Measure Qt's real layout once per language/font change, including the
+        # wordmark and the current editor label. Resizes then need no remeasure.
         toolbar = self.workbench_toolbar
-        limit = (960 if in_english() else 800) * max(1, ce.UI_FONT_SIZE / ce.DEFAULT_UI_FONT_SIZE)
-        mode = (Qt.ToolButtonStyle.ToolButtonIconOnly if self.width() < limit
-                else Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        if toolbar.toolButtonStyle() != mode:
-            toolbar.setToolButtonStyle(mode)
+        full = Qt.ToolButtonStyle.ToolButtonTextBesideIcon
+        compact = Qt.ToolButtonStyle.ToolButtonIconOnly
+        buttons = self.toolbar_buttons
+        key = (toolbar.font().key(), self.wordmark.font().key(), self.logicalDpiX(),
+               tuple(b.text() for b in buttons), self.toolbar_open.isVisible(), self.convergence_action.isVisible())
+        if key != getattr(self, "_toolbar_metrics_key", None):
+            for button in buttons:
+                button.setToolButtonStyle(full)
+            toolbar.layout().invalidate()
+            width = toolbar.sizeHint().width() + 6
+            self._toolbar_limits = []
+            for button in buttons:
+                self._toolbar_limits.append(width)
+                before = button.sizeHint().width()
+                button.setToolButtonStyle(compact)
+                width -= before - button.sizeHint().width()
+            self._toolbar_metrics_key = key
+        changed = False
+        for button, limit in zip(buttons, self._toolbar_limits):
+            mode = compact if self.width() < limit else full
+            if button.toolButtonStyle() != mode:
+                button.setToolButtonStyle(mode)
+                changed = True
+        if changed:
+            # Qt otherwise keeps the old width of an already overflowed button.
+            toolbar.layout().invalidate()
+            toolbar.updateGeometry()
 
     def refresh_icons(self):
         theme_key = QApplication.instance().property(THEME_KEY_PROPERTY) or "white"
@@ -4215,21 +4371,21 @@ class MainWindow(QMainWindow):
         db = None
         try:
             db = open_catalog()
-            panel = LigandLibraryPanel(parent, db, MolView(pick_atoms=False), parse_content, personal_library_path())
+            preview = MolView(pick_atoms=False)
+            preview.chemcraft_view = False
+            preview.set_background("#f4f8fc")
+            panel = LigandLibraryPanel(parent, db, preview, parse_content, personal_library_path())
             panel.destroyed.connect(lambda *_: db.close())
             panel.structure_requested.connect(self.open_catalog_ligand)
-            panel.external_requested.connect(self.open_catalog_files)
+            from chemview_studio import exchange,batch_exchange
+            panel.screen_requested.connect(lambda:batch_exchange(self,panel))
+            panel.exchange_requested.connect(lambda record,data: exchange(self,record,data))
             return panel
         except (OSError, ValueError, sqlite3.Error) as exc:
             if db is not None:
                 db.close()
             QMessageBox.warning(parent, display(LIBRARY_TITLE), error_text(exc))
             return None
-
-    def open_catalog_files(self, paths):
-        self.rare_earth_dialog.hide()
-        self.exit_editor_full()
-        self.open_paths(paths)
 
     def open_catalog_ligand(self, record, data, text):
         self.rare_earth_dialog.hide()
@@ -4259,6 +4415,7 @@ class MainWindow(QMainWindow):
 
     def open_rare_earth_xyz(self, text, name):
         data = parse_content(text, name)
+        self.rare_earth_dialog.hide()
         self.exit_editor_full()
         self.open_document(data, text, result_tab=self.panel.tab_index["coords"])
 
@@ -4303,6 +4460,7 @@ class MainWindow(QMainWindow):
                                workbench.output_root.text(), workbench.threads.value())
         if dialog.exec() == QDialog.DialogCode.Accepted:
             self.view.iso_positive = self.view.iso_negative = True
+            self.view.orbital_colors = dialog.color_button.colors
             self.view.iso_value = dialog.result["orbital"]["isovalue"]
             self.apply_cube(dialog.result)
             self.exit_editor_full()
@@ -4377,6 +4535,11 @@ class MainWindow(QMainWindow):
                 if remember:
                     self.save_close_behavior(behavior)
                 self.showMinimized()
+            return
+        from chemview_tasks import _pending
+        if _pending:
+            self.statusBar().showMessage(display(Message("正在完成后台任务，请稍后关闭。","Background tasks are finishing. Close when complete.")),5000)
+            event.ignore()
             return
         if self.structure_workspace is not None and self.structure_workspace.extraction.worker is not None:
             self.structure_workspace.raise_()
@@ -4540,9 +4703,9 @@ class MainWindow(QMainWindow):
 
     def save_document(self, document, path):
         try:
-            with open(path, 'w', encoding=document.encoding) as fh:
-                fh.write(document.editor.toPlainText())
-        except OSError as exc:
+            from chemview_session import write_bytes
+            write_bytes(path, document.editor.toPlainText().encode(document.encoding))
+        except (OSError,UnicodeError) as exc:
             QMessageBox.warning(self, display(Message("保存失败")), error_text(exc))
             return False
         document.path = path
@@ -4749,9 +4912,7 @@ class MainWindow(QMainWindow):
 
     def edit_orbital_colors(self):
         if self.view.has_orbital_surface():
-            dialog = OrbitalColorDialog(self, self.view)
-            dialog.exec()
-            dialog.deleteLater()
+            self.panel.orbital_colors_btn.edit(view=self.view)
 
     def on_cube_dataset(self):
         self.view.cube_dataset = max(0, self.panel.cube_combo.currentIndex())
@@ -4765,9 +4926,12 @@ class MainWindow(QMainWindow):
             self.open_cube_path(path)
 
     def open_cube_path(self, path, *, cube=None):
+        if cube is None and not self.view.current():
+            return self.open_path(path)
         try:
             if cube is None:
                 cube = ce.parse_cube(path)
+                identify_orbital_cube(cube)
         except Exception as exc:
             QMessageBox.warning(self, display(Message("cube 读取失败")), error_text(exc))
             return False
@@ -4874,6 +5038,8 @@ class MainWindow(QMainWindow):
         self.viewport.setCurrentWidget(self.view if has_atoms else self.viewport.widget(0))
         self.panel.iso_row.setVisible(self.view.cube is not None)
         self.panel.orbital_colors_btn.setVisible(self.view.has_orbital_surface())
+        if self.view.has_orbital_surface():
+            self.panel.orbital_colors_btn.set_colors(self.view.orbital_colors)
         bind_text(self.welcome_title, "setText", Message("当前文件没有可显示的结构") if self.data
                                    else Message("拖入文件查看分子结构"))
         self.frame_label.setText(f"Step {self.view.idx + 1} / {n}" if frame else "Step — / —")
@@ -4910,6 +5076,12 @@ class MainWindow(QMainWindow):
         self.results_card.setVisible(has_documents and not fullscreen and self.show_results_action.isChecked())
         self.structure_header_bar.setVisible(has_documents or fullscreen)
         self.structure_footer.setVisible(has_documents)
+        # The empty welcome page already has an Open button.
+        editing = self.action_editor.isChecked()
+        for action in (self.file_separator, self.toolbar_open, self.toolbar_save):
+            action.setVisible(has_documents or editing)
+        self.convergence_action.setVisible(has_documents and not editing)
+        self.fit_toolbar()
 
     def update_document_tabs(self):
         self.sync_workspace_visibility()
@@ -5315,11 +5487,10 @@ class MainWindow(QMainWindow):
             if not path.lower().endswith(".png"):
                 path += ".png"
             size = settings.output_size()
-            if ce.save_png(settings.render(size), path):
-                self.statusBar().showMessage(display(Message("已导出 %d × %d px · %s") %
-                                             (size.width(), size.height(), path)), 4000)
-            else:
-                QMessageBox.warning(self, display(Message("导出失败")), display(Message("无法保存 PNG 到此位置。")))
+            from chemview_publication import save_png_async
+            save_png_async(self,settings,size,path)
+        except Exception as exc:
+            QMessageBox.warning(self,"ChemView",str(exc))
         finally:
             if settings is not None:
                 settings.deleteLater()
@@ -5414,7 +5585,9 @@ class MainWindow(QMainWindow):
         if not freq:
             return
         disp = freq.get("disp", [])
-        step = self.results.frame_for_line(freq["line"]) if disp else None
+        step = self.data.get("freqFrame") if self.data_revision == self.editor.plain_revision() else None
+        if step is None:
+            disp = []
         if step is not None and step != self.view.idx:
             self.results.locate_geometry(step)
         self.view.set_vibration(disp)
@@ -5784,6 +5957,9 @@ class MainWindow(QMainWindow):
         self.font_settings.sync()
         set_language(QApplication.instance(), language)
         retranslate(self)
+        self.font_menu_key.setEnabled(not in_english())
+        if hasattr(self,"screening"):
+            self.screening.refresh_language()
         if self.multiwfn_dialog is not None:
             self.multiwfn_dialog.quick.refresh_language()
         if self.rare_earth_dialog is not None and self.rare_earth_dialog.catalog is not None:
@@ -5934,6 +6110,7 @@ class MainWindow(QMainWindow):
             self.toggle_structure_fullscreen()
         self.workspace.setCurrentWidget(self.editor_host if visible else self.normal_widget)
         bind_text(self.action_editor, "setText", Message("返回工作台") if visible else Message("文本编辑器"))
+        self.sync_workspace_visibility()
         if visible:
             self.editor.setFocus()
 
@@ -6008,60 +6185,10 @@ class MainWindow(QMainWindow):
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
-    def show_help(self):
-        QMessageBox.information(
-            self, display(Message("操作说明")),
-            display(Message(
-                "把文件拖入右侧分子结构区，或用「打开」选择文件。"
-                "也可载入水分子示例练习观察和测量。\n\n"
-                "在能量表中点击结构帧。选中频率可播放对应振动，双击频率可定位日志原文。\n\n"
-                "左键横拖绕视窗 Y 轴旋转，竖拖绕 X 轴旋转。右键或 Ctrl+左键横拖绕 Z 轴旋转，"
-                "竖拖缩放。中键或 Shift+左键拖动平移，滚轮也可缩放，左键双击复位。"
-                "单击原子查看坐标，按住 Shift 或 Ctrl 单击可多选并测量键长、键角和二面角。\n\n"
-                "在「显示设置」中调整分子样式、轴向视角和背景。导出 PNG 时可设置背景、分辨率和标注。"
-                "「坐标」分栏可切换 Å / bohr、复制坐标或导出为文本。\n\n"
-                "在「工具 → Multiwfn 工作台」选一键分析，或切换到手动分析选择菜单和运行脚本。"
-                "在「输出文件」中双击 Cube、.chg、CPprop 或数值表查看。\\n\\n"
-                "在分子结构栏的「键分析」菜单查看键属性、重点键长与键角。"
-                "在「结果」菜单查看电荷、静电势和 AIM 临界点。"
-                "电荷支持日志和 Multiwfn 的 .chg 文件；静电势使用 Cube，表面着色另需电子密度 Cube。"
-                "AIM 读取 Multiwfn 的电子密度拓扑 CPprop.txt。"
-                "光谱、轨迹和优化结果也在「结果」菜单，Z 矩阵和图表导出在「更多分析」中。"
-                "收敛曲线可换算能量、复制表格或图表，并跳到对应的结构帧。\n\n"
-                "Ctrl+E 切换工作台和文本编辑器，Esc 返回工作台。Ctrl+F 查找，Ctrl+H 替换，"
-                "Ctrl+Enter 按当前文本重新解析结构。普通保存保留计算文件的纯文本格式，使用 HTML 导出可保留编辑器排版。\n\n"
-                "通过「晶体 → 晶体工作台」扩胞、显示晶面和配位多面体、预览粉末 XRD。"
-                "用「晶体 → 网格切片与等值面」查看网格数据。\n\n"
-                "在「视图」菜单切换语言和皮肤，在「字体」菜单中调整字体和字号。"
-                "完整说明书见「帮助 → 使用说明书（HTML）…」。",
-                "Drop a file into the molecular viewport or choose Open. The water example is available for practice.\n\n"
-                "Click a frame in the energy table. Select a frequency to animate its vibration, or double-click it to find it in the log.\n\n"
-                "Left-drag horizontally to rotate about the view Y axis and vertically to rotate about X. "
-                "Right-drag or Ctrl+left-drag horizontally to roll about Z and vertically to zoom. "
-                "Middle-drag or Shift+left-drag to pan. Scroll to zoom and double-click to reset. "
-                "Click atoms to inspect coordinates. Shift-click or Ctrl-click to measure bond lengths, angles, and dihedrals.\n\n"
-                "Use Display Settings for molecule styles, axis views, and background. PNG export has background, "
-                "resolution, and annotation options. The Coordinates tab supports Å and bohr, clipboard copy, and text export.\n\n"
-                "Use Tools → Multiwfn Workbench for Quick Analysis or Manual Analysis with interactive menus and scripts. "
-                "Open Cube, .chg, CPprop, and numeric data in Output Files.\\n\\n"
-                "Use Bond Analysis in the Molecular Structure panel to view bond properties and key bond lengths and angles. "
-                "The Results menu includes charges, electrostatic potential, and AIM critical points. "
-                "Use a log or Multiwfn .chg for charges, an ESP cube for potential, and an additional density cube for surface coloring. "
-                "AIM reads Multiwfn CPprop.txt from an electron-density topology analysis. "
-                "Results also includes spectra, trajectories, and optimization. More Analyses includes "
-                "the Z matrix and plot export. The convergence plot supports energy conversion, clipboard copy, and frame navigation.\n\n"
-                "Press Ctrl+E to switch between the workbench and editor or Esc to return to the workbench. "
-                "Use Ctrl+F to find, Ctrl+H to replace, and Ctrl+Enter to reparse the current text. "
-                "Save writes plain calculation text. Export HTML preserves editor formatting.\n\n"
-                "Use Crystal → Crystal Studio for supercells, lattice planes, coordination polyhedra, and powder XRD. "
-                "Use Crystal → Grid Slices and Isosurfaces to inspect grids.\n\n"
-                "Use View to change language and appearance. The Font menu controls font and size. "
-                "The full manual is available under Help → User Manual (HTML).")))
-
-
-
 def main():
-    # Dispatch the worker before starting the single-instance desktop application.
+    if sys.argv[1:] == ["--self-test"]:
+        from chemview_selftest import run
+        return run()
     if len(sys.argv) == 3 and sys.argv[1] == "--quick-worker":
         from chemview_quick import main as run_analysis
         return run_analysis(sys.argv[2])
@@ -6070,6 +6197,7 @@ def main():
     app = QApplication(sys.argv)
     app.setOrganizationName("ChemView")
     app.setApplicationName("ChemView")
+    app.setApplicationVersion("2.0.0")
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("chemview_1024.png"))))
     settings = QSettings("ChemView", "ChemView")
     set_language(app, "zh" if settings.value("ui/language", "en", type=str) == "zh" else "en")
@@ -6079,7 +6207,7 @@ def main():
         directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation)
         if not directory:
             raise OSError("Could not locate the user application data directory.")
-        instance = ApplicationInstance(directory)
+        instance = ApplicationInstance(os.path.join(directory,"desktop-v2"))
         if not instance.start(path):
             return 0
     except OSError as exc:

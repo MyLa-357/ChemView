@@ -8,7 +8,7 @@ from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, QSt
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QInputDialog, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
+    QInputDialog, QMenu, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
 from chemview_i18n import Message, add_item, bind_text, display, error_text, text_widget
@@ -40,11 +40,6 @@ ONLINE_RESOURCES = (
     ("CCDC Access Structures", "https://www.ccdc.cam.ac.uk/structures/", Message(
         "在浏览器按 CCDC 编号、CSD Refcode 或 DOI 等检索结构。",
         "Search for structures by CCDC number, CSD Refcode, DOI and more in your browser.")),
-)
-OPEN_EXTERNAL_STRUCTURE = Message("打开外部结构…", "Open External Structures…")
-EXTERNAL_STRUCTURE_FILTER = Message(
-    "结构文件 (*.cif *.mol2 *.xyz *.gjf);;所有文件 (*.*)",
-    "Structures (*.cif *.mol2 *.xyz *.gjf);;All Files (*.*)",
 )
 
 
@@ -119,10 +114,17 @@ class CatalogModel(QAbstractTableModel):
         self.endResetModel()
 
 
+class CatalogTable(QTableView):
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        # The selected record's full source is always visible in the details.
+        self.setColumnHidden(4, self.width() < 542)
+
+
 def catalog_table(headers):
-    table = QTableView()
+    table = CatalogTable()
     table.setModel(CatalogModel(table, headers))
-    table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+    table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
     table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
     table.setAlternatingRowColors(True)
@@ -133,7 +135,8 @@ def catalog_table(headers):
 
 class LigandLibraryPanel(QWidget):
     structure_requested = Signal(object, object, str)
-    external_requested = Signal(list)
+    exchange_requested = Signal(object, object)
+    screen_requested = Signal()
 
     def __init__(self, parent, db, preview, parse_structure, personal_path=None):
         super().__init__(parent)
@@ -152,10 +155,33 @@ class LigandLibraryPanel(QWidget):
         """, (SC_SCREEN_DOI,)).fetchall()
         self.records = []
         bind_text(self, "setWindowTitle", LIBRARY_TITLE)
+        self.setObjectName("structureCatalog")
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(22,18,22,18)
+        layout.setSpacing(12)
+        title = QHBoxLayout()
+        heading = text_widget(QLabel, Message("结构与导入","Structures and import"))
+        heading.setObjectName("catalogTitle")
+        title.addWidget(heading)
+        title.addStretch()
+        resources = text_widget(QPushButton,Message("在线资源","Online resources"))
+        menu = QMenu(resources)
+        for name, url, tip in ONLINE_RESOURCES:
+            action = menu.addAction(name)
+            bind_text(action,"setToolTip",tip)
+            action.triggered.connect(lambda checked=False, link=url: self.open_resource(link))
+        resources.setMenu(menu)
+        title.addWidget(resources)
+        self.import_btn = text_widget(QPushButton, IMPORT_TITLE)
+        self.import_btn.setAutoDefault(False)
+        self.import_btn.setEnabled(self.personal_path is not None)
+        self.import_btn.clicked.connect(self.start_import)
+        title.addWidget(self.import_btn)
+        layout.addLayout(title)
 
         filters = QHBoxLayout()
         self.query = QLineEdit()
+        self.query.setClearButtonEnabled(True)
         bind_text(self.query, "setPlaceholderText", Message(
             "搜索编号、文件名、分子式、SMILES 或 DOI", "Search ID, filename, formula, SMILES or DOI"))
         filters.addWidget(self.query, 1)
@@ -179,17 +205,23 @@ class LigandLibraryPanel(QWidget):
 
         splitter = QSplitter()
         self.ligands = catalog_table([Message("编号 / 文件", "ID / File"), Message("供体", "Donor"),
-                                     Message("分子式", "Formula"), Message("键长检查", "Distance Check"),
+                                     Message("分子式", "Formula"), Message("键长检查", "Bond check"),
                                      Message("来源", "Source")])
-        for col, width in enumerate((149, 53, 96, 93)):
+        self.ligands.setWordWrap(False)
+        for col, width in enumerate((145, 64, 96, 104)):
             self.ligands.setColumnWidth(col, width)
+        self.ligands.verticalHeader().setDefaultSectionSize(40)
+        self.ligands.horizontalHeader().setMinimumHeight(40)
+        self.ligands.setShowGrid(False)
         splitter.addWidget(self.ligands)
 
         detail = QWidget()
         detail_layout = QVBoxLayout(detail)
-        detail_layout.setContentsMargins(8, 0, 0, 0)
+        detail.setObjectName("catalogInfo")
+        detail_layout.setContentsMargins(14, 14, 14, 14)
+        detail_layout.setSpacing(7)
         self.preview_stack = QStackedWidget()
-        self.preview_stack.setMinimumHeight(220)
+        self.preview_stack.setMinimumHeight(160)
         self.preview_empty = QLabel()
         self.preview_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview_empty.setWordWrap(True)
@@ -235,34 +267,23 @@ class LigandLibraryPanel(QWidget):
         parameters.addWidget(self.smiles, 4, 1, 1, 3)
         detail_layout.addLayout(parameters)
         splitter.addWidget(detail)
-        splitter.setSizes([560, 575])
+        splitter.setHandleWidth(12)
+        splitter.setSizes([620, 552])
         layout.addWidget(splitter, 1)
 
         footer = QHBoxLayout()
         self.count = QLabel()
         footer.addWidget(self.count, 1)
-        for name, url, tip in ONLINE_RESOURCES:
-            button = QPushButton(name)
-            button.setAutoDefault(False)
-            bind_text(button, "setToolTip", tip)
-            button.clicked.connect(lambda checked=False, link=url: self.open_resource(link))
-            footer.addWidget(button)
-        external = text_widget(QPushButton, OPEN_EXTERNAL_STRUCTURE)
-        external.setAutoDefault(False)
-        bind_text(external, "setToolTip", Message(
-            "在工作台打开下载的 CIF 或从 Complex Build 导出的 MOL2、XYZ、GJF。",
-            "Open a downloaded CIF or a MOL2, XYZ or GJF exported by Complex Build in the workbench."))
-        external.clicked.connect(self.open_external_files)
-        footer.addWidget(external)
-        self.import_btn = text_widget(QPushButton, IMPORT_TITLE)
-        self.import_btn.setAutoDefault(False)
-        self.import_btn.setEnabled(self.personal_path is not None)
-        self.import_btn.clicked.connect(self.start_import)
-        footer.addWidget(self.import_btn)
         self.open_btn = text_widget(QPushButton, Message("在工作台打开", "Open in Workbench"))
         self.open_btn.setProperty("primary", True)
         self.open_btn.setAutoDefault(False)
         self.open_btn.clicked.connect(self.open_selected)
+        self.exchange_btn=text_widget(QPushButton,Message("替换选中配体…","Replace selected ligand…"))
+        self.exchange_btn.clicked.connect(lambda: self.exchange_requested.emit(self.record,self.structure_data))
+        screen=text_widget(QPushButton,Message("批量替换初筛…","Screen replacements…"))
+        screen.clicked.connect(lambda:self.screen_requested.emit())
+        footer.addWidget(screen)
+        footer.addWidget(self.exchange_btn)
         footer.addWidget(self.open_btn)
         layout.addLayout(footer)
 
@@ -328,6 +349,7 @@ class LigandLibraryPanel(QWidget):
         self.record = None
         self.structure_text = ""
         self.structure_data = None
+        self.exchange_btn.setEnabled(False)
         self.open_btn.setEnabled(False)
         if ligand_id is None:
             self.clear_preview(Message("无匹配配体", "No matching ligands"))
@@ -374,6 +396,7 @@ class LigandLibraryPanel(QWidget):
         self.preview.set_data(data)
         self.preview.reset_camera()
         self.preview_stack.setCurrentWidget(self.preview)
+        self.exchange_btn.setEnabled(True)
         self.open_btn.setEnabled(True)
 
     def clear_preview(self, message):
@@ -388,13 +411,6 @@ class LigandLibraryPanel(QWidget):
         if not QDesktopServices.openUrl(QUrl(link)):
             QMessageBox.warning(self, display(LIBRARY_TITLE), display(Message(
                 "无法打开浏览器。可以复制此网址：\n%s", "Could not open the browser. Copy this address:\n%s") % link))
-
-    def open_external_files(self):
-        directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
-        paths, _ = QFileDialog.getOpenFileNames(self, display(OPEN_EXTERNAL_STRUCTURE), directory,
-                                              display(EXTERNAL_STRUCTURE_FILTER))
-        if paths:
-            self.external_requested.emit(paths)
 
     def start_import(self):
         directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)

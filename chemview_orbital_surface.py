@@ -5,10 +5,11 @@ import math
 import re
 
 import numpy as np
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal, QSignalBlocker, QTimer
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmap, QRadialGradient
 from PySide6.QtWidgets import (
-    QColorDialog, QDialog, QDialogButtonBox, QFormLayout, QLabel, QPushButton, QSlider,
+    QColorDialog, QDialog, QDialogButtonBox, QGridLayout, QHBoxLayout, QLabel, QPushButton,
+    QSlider, QVBoxLayout,
 )
 
 from chemview_extras import sample_cube
@@ -29,6 +30,15 @@ class OrbitalColors:
 
     def to_record(self):
         return [self.positive, self.negative, self.tone]
+
+    def phase_hex(self):
+        """Base colors after tone adjustment, before lighting and shading."""
+        return {key: rgba_color(rgb).name() for key, rgb in
+                zip(("positive", "negative"), np.rint(self.shades()))}
+
+    @classmethod
+    def for_job(cls, cfg):
+        return cls.from_record(cfg["orbital_colors"]) if "orbital_colors" in cfg else cls()
 
     @classmethod
     def from_record(cls, entry):
@@ -180,61 +190,194 @@ def rasterize(points, depth, colors, width, height):
     return pixels
 
 
+# Left to right: positive and negative lobes. Never use these pairs for ESP.
+ORBITAL_PALETTES = (
+    (Message("经典蓝橙", "Blue / Orange"), OrbitalColors()),
+    (Message("红蓝", "Red / Blue"), OrbitalColors("#e62b40", "#244be0")),
+    (Message("青绿", "Cyan / Green"), OrbitalColors("#0fbbd8", "#84d538")),
+    (Message("靛灰", "Indigo / Silver"), OrbitalColors("#62569e", "#b8c0cf")),
+    (Message("青黄", "Cyan / Gold"), OrbitalColors("#00bfcf", "#ffce1e")),
+    (Message("紫橙", "Violet / Amber"), OrbitalColors("#8846be", "#ef9224")),
+)
+
+
+def phase_icon(colors, diameter=16):
+    """Small shaded samples, drawn at high resolution for high-DPI screens."""
+    width = (diameter + 2) * len(colors)
+    pixmap = QPixmap(width * 3, (diameter + 2) * 3)
+    pixmap.setDevicePixelRatio(3)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    for i, name in enumerate(colors):
+        color = QColor(name)
+        x = i * (diameter + 2) + 1
+        gradient = QRadialGradient(x + .34 * diameter, .33 * diameter, .76 * diameter)
+        gradient.setColorAt(0, QColor("#ffffff"))
+        gradient.setColorAt(.32, color.lighter(115))
+        gradient.setColorAt(.58, color)
+        gradient.setColorAt(1, color.darker(165))
+        painter.setBrush(gradient)
+        painter.drawEllipse(QRectF(x, 1, diameter, diameter))
+    painter.end()
+    return QIcon(pixmap)
+
+
+class OrbitalColorButton(QPushButton):
+    """One color control for current surfaces and jobs that have no mesh yet."""
+    colorsChanged = Signal(object)
+
+    def __init__(self, colors=None, *, compact=False):
+        super().__init__()
+        self.setAutoDefault(False)
+        bind_text(self, "setText", Message("配色…", "Colors…") if compact
+                  else Message("轨道配色…", "Orbital Colors…"))
+        bind_text(self, "setAccessibleName", Message("轨道配色", "Orbital Colors"))
+        self.setIconSize(QSize(32, 16))
+        self.set_colors(colors or OrbitalColors())
+
+    def set_colors(self, colors):
+        if colors == getattr(self, "colors", None):
+            return
+        self.colors = colors
+        positive, negative = colors.phase_hex().values()
+        self.setIcon(phase_icon((positive, negative), 14))
+        bind_text(self, "setToolTip", Message("正相位 %s    负相位 %s", "Positive %s    Negative %s")
+                  % (positive.upper(), negative.upper()))
+
+    def edit(self, checked=False, *, view=None):
+        dialog = OrbitalColorDialog(self.window(), view, colors=self.colors)
+        if dialog.exec() == QDialog.Accepted:
+            self.set_colors(dialog.colors)
+            self.colorsChanged.emit(dialog.colors)
+        dialog.deleteLater()
+
+
 class OrbitalColorDialog(QDialog):
-    def __init__(self, parent, view):
+    def __init__(self, parent, view=None, *, colors=None):
         super().__init__(parent)
         self.view = view
-        self.original = view.orbital_colors
+        self.original = view.orbital_colors if view is not None else colors or OrbitalColors()
+        self.colors = self.original
         bind_text(self, "setWindowTitle", Message("轨道配色", "Orbital Colors"))
-        self.resize(360, 190)
-        form = QFormLayout(self)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 14, 16, 14)
+        root.setSpacing(11)
+        head = QHBoxLayout()
+        title = text_widget(QLabel, Message("配色预设", "Presets"))
+        title.setProperty("role", "heading")
+        head.addWidget(title)
+        head.addStretch()
+        order = text_widget(QLabel, Message("左 · 正相位     右 · 负相位", "Left  +     Right  −"))
+        order.setProperty("role", "muted")
+        head.addWidget(order)
+        root.addLayout(head)
+        presets = QGridLayout()
+        presets.setSpacing(7)
+        self.presets = []
+        for i, (caption, palette) in enumerate(ORBITAL_PALETTES):
+            button = text_widget(QPushButton, caption)
+            button.setAutoDefault(False)
+            button.setCheckable(True)
+            button.setIcon(phase_icon((palette.positive, palette.negative), 22))
+            button.setIconSize(QSize(48, 24))
+            button.setMinimumSize(164, 41)
+            button.clicked.connect(lambda checked=False, p=palette: self.set_palette(p))
+            presets.addWidget(button, i // 2, i % 2)
+            self.presets.append(button)
+        root.addLayout(presets)
+        custom = QGridLayout()
+        custom.setHorizontalSpacing(8)
         self.swatches = {}
-        for key, label in (("positive", Message("正相位", "Positive Phase")),
-                           ("negative", Message("负相位", "Negative Phase"))):
-            button = text_widget(QPushButton, Message("选择颜色…", "Choose Color…"))
-            bind_text(button, "setAccessibleName", label + Message("颜色", " color"))
+        for i, (key, label) in enumerate((("positive", Message("正相位  +", "Positive  +")),
+                                           ("negative", Message("负相位  −", "Negative  −")))):
+            column = i * 2
+            custom.addWidget(text_widget(QLabel, label), 0, column)
+            button = QPushButton()
+            button.setAutoDefault(False)
+            button.setIconSize(QSize(22, 22))
+            bind_text(button, "setAccessibleName", label)
+            bind_text(button, "setToolTip", Message("点击自定义颜色", "Click to choose a custom color"))
             button.clicked.connect(lambda checked=False, name=key: self.choose_color(name))
             self.swatches[key] = button
-            form.addRow(text_widget(QLabel, label), button)
-        self.tone = QSlider(Qt.Orientation.Horizontal)
+            custom.addWidget(button, 1, column)
+            custom.setColumnStretch(column, 1)
+        self.swap = text_widget(QPushButton, Message("互换", "Swap"))
+        self.swap.setAutoDefault(False)
+        self.swap.clicked.connect(lambda: self.preview(positive=self.colors.negative, negative=self.colors.positive))
+        custom.addWidget(self.swap, 1, 1)
+        root.addLayout(custom)
+        line = QHBoxLayout()
+        line.addWidget(text_widget(QLabel, Message("深", "Darker")))
+        self.tone = QSlider(Qt.Horizontal)
         self.tone.setRange(0, 100)
-        self.tone.setValue(self.original.tone)
+        bind_text(self.tone, "setAccessibleName", Message("颜色深浅", "Color Tone"))
         self.tone.valueChanged.connect(lambda value: self.preview(tone=value))
-        label = Message("颜色深浅", "Color Tone")
-        bind_text(self.tone, "setAccessibleName", label)
-        bind_text(self.tone, "setToolTip", Message("左边较深，右边较浅", "Darker on the left, lighter on the right"))
-        form.addRow(text_widget(QLabel, label), self.tone)
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-                                   | QDialogButtonBox.StandardButton.RestoreDefaults)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        buttons.button(QDialogButtonBox.StandardButton.RestoreDefaults).clicked.connect(self.reset_colors)
-        form.addRow(buttons)
+        line.addWidget(self.tone, 1)
+        line.addWidget(text_widget(QLabel, Message("浅", "Lighter")))
+        root.addLayout(line)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel
+                                        | QDialogButtonBox.RestoreDefaults)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        self.buttons.button(QDialogButtonBox.RestoreDefaults).clicked.connect(self.reset_colors)
+        self.buttons.button(QDialogButtonBox.Ok).setProperty("primary", True)
+        root.addWidget(self.buttons)
+        self.redraw = QTimer(self)
+        self.redraw.setSingleShot(True)
+        self.redraw.timeout.connect(self.apply_preview)
         self.refresh_swatches()
+        if view is not None and parent is not None:
+            # Keep the orbital visible in the center of the workbench.
+            self.adjustSize()
+            screen = parent.screen().availableGeometry()
+            target = parent.mapToGlobal(QPoint(18, max(40, (parent.height() - self.height()) // 2)))
+            self.move(max(screen.left(), min(target.x(), screen.right() - self.width())),
+                      max(screen.top(), min(target.y(), screen.bottom() - self.height())))
 
     def choose_color(self, key):
-        color = QColorDialog.getColor(QColor(getattr(self.view.orbital_colors, key)), self,
+        # Start from the visible swatch. A typed RGB value is the exact base
+        # color, so fold the current tone into the other swatch only once.
+        shades = self.colors.phase_hex()
+        color = QColorDialog.getColor(QColor(shades[key]), self,
                                       display(Message("轨道相位颜色", "Orbital Phase Color")))
-        if color.isValid():
-            self.preview(**{key: color.name()})
+        if color.isValid() and color.name() != shades[key]:
+            shades[key] = color.name()
+            self.preview(**shades, tone=50)
 
     def refresh_swatches(self):
-        for button, rgb in zip(self.swatches.values(), self.view.orbital_colors.shades()):
-            swatch = QPixmap(16, 12)
-            swatch.fill(rgba_color(np.rint(rgb)))
-            button.setIcon(QIcon(swatch))
+        with QSignalBlocker(self.tone):
+            self.tone.setValue(self.colors.tone)
+        for button, (_, palette) in zip(self.presets, ORBITAL_PALETTES):
+            button.setChecked(self.colors == palette)
+        for key, code in self.colors.phase_hex().items():
+            self.swatches[key].setIcon(phase_icon((code,), 20))
+            self.swatches[key].setText(code.upper())
 
     def preview(self, **kwargs):
-        self.view.orbital_colors = replace(self.view.orbital_colors, **kwargs)
+        self.colors = replace(self.colors, **kwargs)
         self.refresh_swatches()
-        self.view.update()
+        if self.view is not None:
+            if "tone" in kwargs and self.tone.isSliderDown():
+                self.redraw.start(55)
+            else:
+                self.apply_preview()
+
+    def apply_preview(self):
+        self.redraw.stop()
+        if self.view is not None and self.view.orbital_colors != self.colors:
+            self.view.orbital_colors = self.colors
+            self.view.update()
+
+    def set_palette(self, palette):
+        self.preview(positive=palette.positive, negative=palette.negative, tone=palette.tone)
 
     def reset_colors(self):
-        defaults = OrbitalColors()
-        self.tone.setValue(defaults.tone)
-        self.preview(positive=defaults.positive, negative=defaults.negative, tone=defaults.tone)
+        self.set_palette(OrbitalColors())
 
-    def reject(self):
-        self.view.orbital_colors = self.original
-        self.view.update()
-        super().reject()
+    def done(self, result):
+        if result != QDialog.Accepted:
+            self.colors = self.original
+        self.apply_preview()
+        super().done(result)

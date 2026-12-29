@@ -48,5 +48,6 @@ output/*
 !output/manual/
 output/manual/*
 !output/manual/build_html.py
+!output/manual/template.html
 !output/manual/ChemView_使用说明书.md
 !output/manual/ChemView_使用说明书.html

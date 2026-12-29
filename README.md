@@ -1,16 +1,24 @@
 # ChemView
 
-**计算化学工作台 · 1.0.01 · Windows x64**
+**计算化学工作台 · 2.0.0 · Windows x64**
 
-[下载 Windows 版 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-1.0.01.zip)　·　[使用说明书](output/manual/ChemView_使用说明书.md)　·　[SI 提取命令行](SI-CLI.md)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)
+[下载 Windows 版 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-2.0.0.zip)　·　[使用说明书](output/manual/ChemView_使用说明书.md)　·　[SI 提取命令行](SI-CLI.md)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)
 
 ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志、能量曲线和振动模式，并导出结构文件和高清图片。
 
-![使用内置水分子示例查看坐标与三维结构](docs/workbench.png)
+![ChemView 欢迎页与工具栏](docs/workbench.png)
+
+## 2.0.0 更新内容
+
+- **稀土数据库**　公开版直接打开「结构与导入」，在同一窗口检索、预览或批量导入结构。小窗口下，配体来源保留在右侧参数区。
+- **多步日志**　对 Gaussian 的 Freq 后接 Stable 或 NBO 的任务，频率页保留前序振动表和原文位置。热化学数据按任务段区分。
+- **批量计算管理**　按 Ctrl+Shift+M 筛选日志、查看虚频、记录几何参数、导出 Excel，或重置当前批次。
+- **结构和绘图**　支持配位环境分析、配体替换初筛、轨道配色、结构拼版、反应路径和振动动画导出。
+- **帮助**　按 F1 打开新版离线说明书。也可以在 GitHub 阅读[完整的 14 章使用说明](output/manual/ChemView_使用说明书.md)。
 
 ## 快速开始
 
-1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [Windows 1.0.01](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
+1. 下载上方的 **Windows 版 ZIP**。默认分支 `main` 下的 **Code → Download ZIP** 提供源码，可运行版本在 [Windows 2.0.0](https://github.com/MyLa-357/ChemView/tree/windows-2.0.0)。
 2. 将压缩包完整解压到本地文件夹，保留 `ChemView.exe` 旁的 `_internal`、`third-party` 和 `model` 目录。双击 `ChemView.exe` 即可启动，无需另装 Python。
 3. 点击水分子示例，或直接把文件拖到工作台。可在 **View → Language** 切换界面语言。
 
@@ -39,7 +47,7 @@ Multiwfn 示例中的脚本和辅助工具供手动使用。浏览结构无需�
 - **Multiwfn 工作台**　在「工具 → Multiwfn 工作台」中切换「一键分析」与「手动分析」。手动模式可以按编号或关键词筛选菜单，切换时保留任务和输入文件。
 - **晶体与材料**　读取 CIF、VASP、XSF 和含内嵌结构数据的 VESTA 文件。
 - **结构助手**　可从文本型 SI 中本地提取坐标。经校验和人工确认后导出 XYZ、Gaussian 输入文件或 Slurm 脚本。
-- **配体检索**　从主界面「稀土数据库 → 稀土配体库 · 结构与导入」进入。附带 tmcinvdes·配体初筛库的 2,086 条记录，支持搜索、三维预览和批量导入。
+- **配体检索**　点击主界面的「稀土数据库」进入。附带 tmcinvdes·配体初筛库的 2,086 条记录，支持搜索、三维预览和批量导入。
 
 ## 一键分析
 
@@ -52,7 +60,7 @@ Multiwfn 示例中的脚本和辅助工具供手动使用。浏览结构无需�
 | 分子平面性 | 带有原子坐标的结构文件 |
 | 静电势定量、反应位点预测、轨道图与能级、静电势着色图 | 按任务选择波函数文件或多电荷态结果 |
 
-每个任务生成独立的结果目录。打开「完整报告」查看数据、图片和警告。输入要求、外部工具和示例见工作台中的「使用说明」与[说明书第 12 章](output/manual/ChemView_使用说明书.md)。
+每个任务生成独立的结果目录。打开「完整报告」查看数据、图片和警告。输入要求、外部工具和示例见工作台中的「使用说明」与[说明书第 9 章](output/manual/ChemView_使用说明书.md)。
 
 <details>
 <summary>查看配体库的检索、三维预览和导入界面</summary>
@@ -73,6 +81,8 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe chemview_app.py
 ```
 
+调试时可在源码目录运行 `python chemview_app.py --self-test`，打包后可用 `ChemView.exe --self-test`，测试报告保存到系统临时目录。
+
 仅运行主程序可安装 `requirements.txt` 中的依赖。仓库已包含离线说明书和程序数据库，无需重新生成。重建配体库的辅助脚本另需 RDKit 和原始筛选数据。
 
 ## 构建 Windows 目录版
@@ -83,10 +93,16 @@ py -3.13 -m venv .venv
 Copy-Item -LiteralPath 'model','third-party','THIRD_PARTY_NOTICES.md','发布前核查.md' -Destination 'dist\ChemView' -Recurse -Force
 ```
 
-构建产物位于 `dist\ChemView`。请保留完整目录。已打包的 1.0.01 版本及其校验信息见 [Windows 分支](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)。
+构建产物位于 `dist\ChemView`。请保留完整目录。已打包的 2.0.0 版本及其校验信息见 [Windows 分支](https://github.com/MyLa-357/ChemView/tree/windows-2.0.0)。
+
+说明书源文件为 [template.html](output/manual/template.html)。更新说明或截图后，运行上述第一条命令同时生成 GitHub 阅读版和离线 HTML。
 
 ## 可选功能和数据范围
 
 - 需要外部分析时单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。转换 CHK 时需要 Gaussian 的 formchk，使用外部光线追踪时还需要 VMD 与 Tachyon。下载包不附带这些程序。
 - SI 本地提取可离线使用。启用 AI 提取前，将 `SI_API_KEY`、`SI_API_BASE` 和 `SI_MODEL` 配置为环境变量。调用接口会向所选服务发送选中页面的文本。
-- 公开下载包不包含 V5 研究库、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地 AI 模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。
+- 公开下载包不包含 V5 研究库、第三方角色主题、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地 AI 模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。
+
+源码保留可选研究页面的接入逻辑，需要另行提供完整的本地研究库资源（入口为项目根目录下的 `rare_earth/index.html`）和匹配版本的 Qt WebEngine。公开 Windows 包仅使用本机结构与导入页面。
+
+[上一版 Windows 1.0.01](https://github.com/MyLa-357/ChemView/tree/windows-1.0.01)

@@ -9,11 +9,11 @@ import json
 from PySide6.QtCore import QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QHBoxLayout, QMessageBox, QPushButton,
-    QStackedWidget, QTabBar, QVBoxLayout, QWidget,
+    QDialog, QFileDialog, QHBoxLayout, QMessageBox, QStackedWidget,
 )
 
 from chemview_i18n import Message, bind_text, display
+from chemview_database_ui import navigation, install_web_style
 
 
 PAGE_FRAGMENTS = {
@@ -22,6 +22,8 @@ PAGE_FRAGMENTS = {
     "pnp": "pnp",
     "library": "library",
     "learn": "learn",
+    "xyz": "xyz",
+    "refs": "refs",
     "v5": "v5",
 }
 
@@ -76,19 +78,21 @@ class RareEarthDialog(QDialog):
         self._catalog_factory = catalog_factory
         self.catalog = None
         self.setWindowFlags(self.windowFlags() | Qt.WindowMinimizeButtonHint | Qt.WindowMaximizeButtonHint)
-        self.resize(1460, 940)
+        self.setObjectName("rareEarth")
+        self.setStyleSheet(Path(__file__).with_name("chemview_database.qss").read_text(encoding="utf8"))
+        space = self.screen().availableGeometry()
+        self.resize(min(1500, int(space.width()*.95)), min(960, int(space.height()*.91)))
         self._open_structure = open_structure
         self._downloads = set()
         self._resource_root = Path(__file__).with_name("rare_earth")
         self.view = None
         if not self.has_web_library():
-            bind_text(self, "setWindowTitle", Message("稀土配体库 · 结构与导入",
-                                                     "Rare Earth Ligands · Structures and Import"))
-            self.resize(1130, 730)
+            # The public build opens the bundled native catalog directly.
             self.catalog = catalog_factory(self) if catalog_factory else None
             if self.catalog is None:
                 raise OSError(display(Message("配体库不可用。", "Ligand library unavailable.")))
-            layout = QVBoxLayout(self)
+            layout = QHBoxLayout(self)
+            layout.setContentsMargins(0, 0, 0, 0)
             layout.addWidget(self.catalog)
             return
 
@@ -132,65 +136,66 @@ class RareEarthDialog(QDialog):
         self.view.page().history().clear()
         self.view.loadFinished.connect(self._load_finished)
 
-        leave = bind_text(QPushButton(), "setText", Message("返回 ChemView", "Back to ChemView"))
-        leave.clicked.connect(self.accept)
-        home = bind_text(QPushButton(), "setText", Message("首页", "Home"))
-        home.clicked.connect(lambda: self.navigate("home"))
-        bind_text(home, "setToolTip", Message("返回数据库首页", "Back to the database home page"))
-        import_xyz = bind_text(QPushButton(), "setText",
-                               Message("在 ChemView 中打开当前 XYZ", "Open Current XYZ in ChemView"))
-        import_xyz.clicked.connect(self.open_current_xyz)
-        toolbar = QWidget(self)
-        row = QHBoxLayout(toolbar)
-        row.setContentsMargins(10, 7, 10, 7)
-        row.addWidget(leave)
-        row.addWidget(home)
-        self.library_tabs = QTabBar()
-        self.library_tabs.setExpanding(False)
-        for title in (Message("稀土配体库 V5", "Rare Earth Ligands V5"),
-                      Message("结构与导入", "Structures and Import")):
-            index = self.library_tabs.addTab("")
-            bind_text(self.library_tabs, "setTabText", title, index)
-        self.library_tabs.hide()
-        row.addSpacing(12)
-        row.addWidget(self.library_tabs)
-        row.addStretch(1)
-        self.import_xyz = import_xyz
-        row.addWidget(import_xyz)
+        install_web_style(self.view.page())
         self.pages = QStackedWidget()
         self.pages.addWidget(self.view)
-        self.library_tabs.currentChanged.connect(self.select_library)
+        self.rail = navigation(self)
         self.view.urlChanged.connect(self.sync_page)
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0,0,0,0)
         layout.setSpacing(0)
-        layout.addWidget(toolbar)
-        layout.addWidget(self.pages, 1)
+        layout.addWidget(self.rail)
+        layout.addWidget(self.pages,1)
+        self._compact = None
+        self._fit_navigation()
+        self.view.setFocus()
 
-    def select_library(self, index):
-        if index == 1 and self.catalog is None:
-            self.catalog = self._catalog_factory(self.pages)
-            if self.catalog is None:
-                self.library_tabs.setCurrentIndex(0)
-                return
-            self.pages.addWidget(self.catalog)
-        self.pages.setCurrentIndex(index)
-        self.import_xyz.setVisible(index == 0)
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "_compact"):
+            self._fit_navigation()
+
+    def _fit_navigation(self):
+        compact = self.width() < 1210
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.rail.setFixedWidth(74 if compact else 216)
+        for caption in self.nav_captions:
+            caption.setVisible(not compact)
+        for button in [*self.nav_buttons.values(), self.import_xyz]:
+            button.setToolButtonStyle(Qt.ToolButtonIconOnly if compact else Qt.ToolButtonTextBesideIcon)
+            button.setProperty("compactRail", compact)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self.rail.updateGeometry()
+
+    def _highlight(self, key):
+        for name, button in self.nav_buttons.items():
+            button.setChecked(name == key)
+        self.import_xyz.setVisible(key in ("pnp", "v5", "xyz"))
 
     def sync_page(self, url):
-        library = url.fragment() == "v5" and self._catalog_factory is not None
-        self.library_tabs.setVisible(library)
-        if not library:
-            self.library_tabs.setCurrentIndex(0)
+        if self.pages.currentIndex() == 0:
+            self._highlight(url.fragment() or "match")
 
     def navigate(self, section):
         if self.view is None:
             return
+        if section == "catalog" and self._catalog_factory:
+            if self.catalog is None:
+                self.catalog = self._catalog_factory(self.pages)
+                if self.catalog is None:
+                    self.sync_page(self.view.url())
+                    return
+                self.pages.addWidget(self.catalog)
+            self.pages.setCurrentWidget(self.catalog)
+            self._highlight(section)
+            return
+        self.pages.setCurrentWidget(self.view)
         url = QUrl.fromLocalFile(str(self._resource_root / "index.html"))
         url.setFragment(PAGE_FRAGMENTS.get(section, "match"))
         self.sync_page(url)
-        self.library_tabs.setCurrentIndex(0)
         if self.view.url() != url:
             self.view.setUrl(url)
 
@@ -236,14 +241,10 @@ class RareEarthDialog(QDialog):
               }
               return null;
             }
-            if (typeof lastxyz !== 'undefined' && lastxyz && typeof rows !== 'undefined'
-                && typeof current !== 'undefined' && current >= 0 && rows[current]) {
-              const body = String(lastxyz[2]).trim();
-              const lines = body.split(/\r?\n/).length;
-              return JSON.stringify({name: rows[current][0] + '.xyz',
-                      text: lines + '\n' + rows[current][0] + ' | rare earth ligand source coordinates\n' + body + '\n'});
+            if (location.hash === '#xyz' && typeof job !== 'undefined' && job && job.text) {
+              return JSON.stringify({name: job.name, text: job.text});
             }
-            if (typeof activeM !== 'undefined' && activeM && typeof byID === 'function') {
+            if (location.hash === '#pnp' && typeof activeM !== 'undefined' && activeM && typeof byID === 'function') {
               const model = byID(activeM);
               if (model && model.xyz) return JSON.stringify({name: activeM + '.xyz', text: model.xyz});
             }

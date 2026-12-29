@@ -20,6 +20,7 @@ import chemview_quick as engine
 from chemview_quick import tr, TASKS
 from chemview_i18n import Message, add_item, bind_text, in_english, text_widget
 from chemview_multiwfn import EXECUTABLE_SETTING, external_dll_search
+from chemview_orbital_surface import OrbitalColorButton
 
 WAVE=(".fchk",".fch",".chk")
 LOG=(".log",".out")
@@ -218,13 +219,21 @@ class QuickAnalysis(QWidget):
         self.atoms.currentIndexChanged.connect(lambda i:self.indices.setEnabled(i==2))
         self.widgets["plane"].addLayout(line(self.atoms,self.indices))
         self.typed=QLineEdit("H,L")
+        four=text_widget(QPushButton,Message("四轨道","Four MOs"))
+        four.setAutoDefault(False)
+        four.clicked.connect(lambda:self.typed.setText("H-1,H,L,L+1"))
         self.typed.setToolTip("H-1,H,L,L+1   /   HOMO,LUMO   /   5,6")
         self.spin=combo([("α + β","Both"),("α","Alpha"),("β","Beta")])
         self.iso=decimal(.02,.0001,2.,4,.005)
         self.render=text_widget(QCheckBox,Message("生成轨道图","Render orbitals"))
         self.render.setChecked(True)
         self.render.toggled.connect(self.render_state)
-        self.widgets["mo"].addLayout(line(Message("轨道","Orbitals"),self.typed,self.spin,Message("等值面","Isovalue"),self.iso,self.render))
+        self.color_button=OrbitalColorButton(main.view.orbital_colors)
+        self.color_button.clicked.connect(self.color_button.edit)
+        self.custom_mo_colors=False
+        self.color_button.colorsChanged.connect(self.mark_mo_colors)
+        self.widgets["mo"].addLayout(line(Message("轨道","Orbitals"),self.typed,four,self.spin,self.render))
+        self.widgets["mo"].addLayout(line(Message("等值面","Isovalue"),self.iso,self.color_button,None))
         self.bound=decimal(40.,.1,1000.,1,5.)
         self.widgets["map"].addLayout(line(Message("色标范围","Color range"),"±",self.bound,"kcal/mol",None))
         self.widgets["reorg"].addWidget(label("λ = [ E(A@B) − E(A@A) ] + [ E(B@A) − E(B@B) ]"))
@@ -333,6 +342,8 @@ class QuickAnalysis(QWidget):
 
     def follow_document(self,path,task=None):
         if self.busy: return
+        if not self.custom_mo_colors:
+            self.color_button.set_colors(self.main.view.orbital_colors)
         active=bool(self.main.view.current())
         if active!=self.rotate.isEnabled():
             self.rotate.setEnabled(active)
@@ -354,11 +365,15 @@ class QuickAnalysis(QWidget):
         if hasattr(self,"counts"):
             self.update_summary()
 
+    def mark_mo_colors(self,colors):
+        self.custom_mo_colors=True
+
     def render_state(self):
         enabled=self.key!="mo" or self.render.isChecked()
         self.extra.setEnabled(enabled)
         self.ray.setEnabled(enabled)
         self.iso.setEnabled(enabled)
+        self.color_button.setEnabled(enabled)
 
     def populate(self):
         self.list.clear()
@@ -519,6 +534,8 @@ class QuickAnalysis(QWidget):
                  selection=self.indices.text().strip() if selection=="custom" else selection,
                  width=self.uvwidth.value() if self.key=="uv" else self.irwidth.value(),
                  language="en" if in_english() else "zh",**self.tools)
+        if self.key=="mo" and self.render.isChecked():
+            cfg["orbital_colors"]=self.color_button.colors.to_record()
         try:
             base.mkdir(parents=True,exist_ok=True)
             dest=Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S_")+self.group+"_",dir=base))

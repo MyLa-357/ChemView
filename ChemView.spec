@@ -37,17 +37,18 @@ a = Analysis(
            for name in ("periodic-table-pubchem.json", "chemview_en.json", "chemview_1024.png",
                         "chemview_theme.qss", "chemview_ligands.sqlite3", "SourceHanSerifCN-Regular.otf",
                         "SourceHanSerif-OFL.txt", "QuickAnalysis.html", "chemview_chevron.svg",
-                        "chemview_close.svg")]
+                        "chemview_close.svg", "chemview_database.css", "chemview_database.qss")]
           + [(str(project / "output" / "manual" / "ChemView_使用说明书.html"), ".")]
           + [(str(qt_translations / "qtbase_zh_CN.qm"), ".")] + pdf_licenses,
-    hiddenimports=["PySide6.QtSvg"],
+    hiddenimports=["PySide6.QtSvg", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets",
+                   "PIL.TiffImagePlugin", "PIL.GifImagePlugin"],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     excludes=[
         "PySide6.QtWebEngineWidgets", "PySide6.QtWebEngineCore", "PySide6.QtQuick",
         "PySide6.QtQml", "PySide6.QtCharts", "PySide6.QtDataVisualization",
-        "psutil", "yaml", "cryptography", "Crypto", "Cryptodome", "PIL", "fontTools",
+        "psutil", "yaml", "cryptography", "Crypto", "Cryptodome", "fontTools",
     ],
     noarchive=False,
     optimize=0,
@@ -55,8 +56,8 @@ a = Analysis(
 
 # PyInstaller's Qt hook can collect unrelated platform and image plugins.
 # Keep only Qt Base runtime files used by this QWidget application.
-qt_libraries = {"qt6core.dll", "qt6gui.dll", "qt6network.dll", "qt6widgets.dll", "qt6svg.dll"}
-qt_bindings = {"qtcore.pyd", "qtgui.pyd", "qtnetwork.pyd", "qtwidgets.pyd", "qtsvg.pyd", "pyside6.abi3.dll"}
+qt_libraries = {"qt6core.dll", "qt6gui.dll", "qt6network.dll", "qt6widgets.dll", "qt6svg.dll", "qt6opengl.dll", "qt6openglwidgets.dll"}
+qt_bindings = {"qtcore.pyd", "qtgui.pyd", "qtnetwork.pyd", "qtwidgets.pyd", "qtsvg.pyd", "qtopengl.pyd", "qtopenglwidgets.pyd", "pyside6.abi3.dll"}
 qt_platforms = {"qwindows.dll", "qoffscreen.dll"}
 qt_tls = {"qschannelbackend.dll"}
 qt_images = {"qjpeg.dll", "qwebp.dll", "qsvg.dll"}

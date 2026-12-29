@@ -19,6 +19,7 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import numpy as np
+from chemview_audit import gaussian_frequency_block, last_segment
 from chemview_i18n import Message, display, error_text, in_english
 import chemview_extras as ce
 from chemview_orbitals import wavefunction_orbitals
@@ -82,6 +83,16 @@ def normal_log(path):
     require(not re.search(r"(?i)Convergence failure|Convergence criterion not met|Error termination", result),
             "检测到收敛失败或异常终止。", "Convergence failure or abnormal termination detected.")
     return result
+
+
+def frequency_log(path):
+    text = read_text(path)
+    require(last_segment(text)[1] is True, "请检查末段是否正常结束。", "Check final job termination.")
+    source = gaussian_frequency_block(text)
+    require(source and source.normal, "未找到正常结束的频率任务。", "No normally terminated frequency job found.")
+    require(not re.search(r"(?i)Convergence failure|Convergence criterion not met", text[source.job_start:source.end]),
+            "频率任务存在收敛问题。", "Convergence failure in the frequency job.")
+    return text[source.start:source.end], source.line
 
 
 def coords(atoms):
@@ -336,10 +347,10 @@ class Job:
         return f"λA = {la:.5f} eV   ·   λB = {lb:.5f} eV   ·   λ = {total:.5f} eV"
 
     def spectrum(self, source):
-        text = normal_log(source)
         width = self.cfg.get("width", .3 if self.key=="uv" else 12.)
         require(width>0, "展宽须为正值。", "FWHM must be positive.")
         if self.key == "uv":
+            text = normal_log(source)
             states = []
             for state in ce.parse_excited_states(text):
                 if states and state["index"] <= states[-1]["index"]:
@@ -358,6 +369,8 @@ class Job:
             bright = max(states,key=lambda s:s["f"])
             self.note("采用最后一组跃迁，在能量轴上按振子强度高斯展宽。", "Last transition set. Gaussian broadening in energy, weighted by oscillator strength.")
             return f"{len(states)} states   ·   max f = {bright['f']:.5g}   ·   {bright['nm']:.2f} nm"
+        text, first_line = frequency_log(source)
+        self.note(f"频率取自原文第 {first_line} 行起的振动表。", f"Vibrational modes start at line {first_line}.")
         rows=modes(text)
         require(rows, "没有读取到谐振频率。", "No harmonic frequencies found.")
         factor = self.cfg.get("scale",1.)
@@ -598,13 +611,16 @@ class Job:
         require(summary,"无可用的 HOMO/LUMO 轨道对。","No usable HOMO/LUMO pair.")
         write_table(self.out/"orbitals.csv",["Spin","MO","Multiwfn ID","Occupation","Label","Energy / Eh","Energy / eV"],energies)
         self.levels.extend(levels)
-        self.note("能隙为同一自旋通道的轨道能之差，不能直接当作光学带隙。蓝色为正相位，橙色为负相位。",
-                  "The same-spin orbital energy gap is not an optical gap. Blue positive phase, orange negative phase.")
+        self.note("能隙为同一自旋通道的轨道能之差，不能直接当作光学带隙。",
+                  "The same-spin orbital energy gap is not an optical gap.")
         if self.cfg.get("render",True):
             if not self.cfg.get("mw") or not Path(self.cfg["mw"]).is_file():
                 self.note("未找到 Multiwfn，仅生成了能级和表格。","Multiwfn not found. Levels and tables only.")
                 self.partial=True
             else:
+                pos,neg=fg.OrbitalColors.for_job(self.cfg).phase_hex().values()
+                self.note(f"正相位 {pos.upper()}，负相位 {neg.upper()}。",
+                          f"Positive phase {pos.upper()}, negative phase {neg.upper()}.")
                 for orbital,name in todo:
                     self.progress(source.name+"   ·   "+name+"   ·   Multiwfn")
                     try:
@@ -687,7 +703,7 @@ class Job:
         title=tr(*TASKS[self.key])
         body=[f'<!doctype html><meta charset="utf-8"><title>ChemView · {title}</title>',
               '<style>body{max-width:960px;margin:40px auto;padding:0 20px;background:#f2f6fa;color:#152f44;font:16px/1.6 sans-serif}article{border:1px solid #d7e4ed;background:white;padding:20px;margin:18px 0;border-radius:14px}img{max-width:100%}a{display:inline-block;color:#007586;margin-right:14px}small{color:#547081}.error{color:#b13226}h2{overflow-wrap:anywhere}</style>',
-              f'<small>CHEMVIEW &nbsp; / &nbsp; 1.0.01</small><h1>{title}</h1>{links(self.root)}',
+              f'<small>CHEMVIEW &nbsp; / &nbsp; 2.0.0</small><h1>{title}</h1>{links(self.root)}',
               '<a href="results.json">JSON</a>']
         for path in sorted(self.root.glob("levels*.png")):
             body.append(f'<img src="{path.name}">')

@@ -16,8 +16,8 @@ import shlex
 from chemview_bonds import SOLID_DASH
 from chemview_i18n import Message
 
-EXTENSIONS = (".mol", ".sdf", ".mol2", ".cif")
-KINDS = {".mol": "MOL", ".sdf": "SDF", ".mol2": "MOL2", ".cif": "CIF"}
+EXTENSIONS = (".pdb", ".mol", ".sdf", ".mol2", ".cif")
+KINDS = {".pdb": "PDB", ".mol": "MOL", ".sdf": "SDF", ".mol2": "MOL2", ".cif": "CIF"}
 
 
 def file_kind(name):
@@ -518,6 +518,43 @@ def read_molecule(text, name, z_from_symbol, Z_SYMBOL, make_bonds):
     kind = file_kind(name)
     if not kind:
         raise _error("结构", "Unsupported extension")
+    if kind == "PDB":
+        import gemmi
+        try:
+            structure=gemmi.read_pdb_string(text)
+        except RuntimeError as e:
+            raise _error(kind,str(e)) from e
+        frames=[]
+        for step,model in enumerate(structure):
+            atoms=[];ids={}
+            for chain in model:
+                for residue in chain:
+                    alt={}
+                    for atom in residue:
+                        if atom.altloc not in ("","\0"," "):
+                            if atom.name in alt:
+                                if atom.occ>alt[atom.name].occ:
+                                    alt[atom.name]=atom
+                                continue
+                            alt[atom.name]=atom
+                        else:
+                            alt[("serial",atom.serial,len(alt))]=atom
+                    for atom in alt.values():
+                        if not atom.element.atomic_number:
+                            raise _error(kind,"Unknown element "+atom.name)
+                        ids[atom.serial]=len(atoms)
+                        atoms.append([atom.element.atomic_number,*atom.pos.tolist()])
+            if atoms:
+                frame=_frame(atoms,None,"Model "+str(step+1),make_bonds=make_bonds)
+                inferred=set(map(tuple,frame["bonds"]))
+                for i,neighbors in structure.conect_map.items():
+                    for j in neighbors:
+                        if i in ids and j in ids and i!=j:
+                            inferred.add(tuple(sorted((ids[i],ids[j]))))
+                frame["bonds"]=[list(pair) for pair in sorted(inferred)]
+                frames.append(frame)
+        if not frames:raise _error(kind,"No atoms")
+        return _result(name,kind,frames)
     if kind == "MOL":
         return read_mol(text, name, z_from_symbol, make_bonds)
     if kind == "SDF":

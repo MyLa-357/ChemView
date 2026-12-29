@@ -1,0 +1,544 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ChemView 使用说明书</title>
+<style>
+:root{--ink:#192536;--sub:#516379;--blue:#005fa7;--edge:#dfe6ee;font:16px/1.8 "Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--ink);background:#f5f7fa;scroll-padding-top:20px}
+*{box-sizing:border-box} body{margin:0} a{color:var(--blue);text-underline-offset:4px} a:hover{color:#00325b}
+.layout{max-width:1320px;display:grid;grid-template-columns:252px minmax(0,1fr);gap:28px;padding:0 26px 48px;margin:auto}
+aside{height:100vh;position:sticky;top:0;overflow-y:auto;padding:30px 12px 20px 0;scrollbar-width:thin}
+.brand{display:flex;gap:12px;align-items:center;padding:0 10px 22px;font-weight:650;font-size:24px;text-decoration:none;color:var(--ink)}
+.brand img{width:36px;height:36px}.kicker{color:var(--sub);font-size:14px;margin:4px 12px 10px;letter-spacing:.05em}
+nav a{display:flex;align-items:center;padding:8px 12px;font-size:15px;color:#27394f;text-decoration:none;gap:14px;border-radius:7px;margin-bottom:3px}
+nav a span{font-size:13px;color:#64758c;font-variant-numeric:tabular-nums}
+nav a:hover{background:#e9eff7}nav a[aria-current]{background:#e0efff;box-shadow:inset 3px 0 #0067b8;font-weight:600;color:#004d8a}
+.tip{color:var(--sub);font-size:14px;margin:18px 12px} main{min-width:0;padding-top:26px}
+header,section{padding:clamp(22px,4vw,48px);background:white;border:1px solid var(--edge);border-radius:14px;margin-bottom:20px;box-shadow:0 1px 3px #14396708}
+header{background:linear-gradient(122deg,#e8f4ff,#f9fdff 80%);padding-block:35px}
+.label{display:block;margin-bottom:8px;color:#0064a9;font-weight:600;font-size:14px;letter-spacing:.04em}
+h1,h2,h3{line-height:1.4;text-wrap:balance}h1{font-size:clamp(30px,3vw,40px);letter-spacing:-.025em;margin:0}
+h2{font-size:28px;margin:0 0 18px}h3{font-size:20px;margin:28px 0 8px}p{margin:8px 0 14px}ol,ul{margin:8px 0 18px;padding-left:1.6em}
+li{padding-left:5px;margin:7px 0}li::marker{color:var(--blue);font-weight:600}p,td,li{overflow-wrap:anywhere}
+.warning,blockquote{background:#fff7e3;border-left:4px solid #d78d08;color:#633600;border-radius:5px 10px 10px 5px;padding:14px 18px;margin:18px 0 0}
+.warning{font-size:17px;font-weight:600}blockquote{background:#eef6ff;border-color:#0067b8;color:#153f66;margin:18px 0}
+code,kbd,pre{font-family:Consolas,"Microsoft YaHei UI",monospace;font-size:.94em}kbd,code{border:1px solid var(--edge);border-radius:5px;padding:1px 5px;background:#f5f8fc;color:#183958}
+kbd{white-space:nowrap;box-shadow:0 1px #ced7e1}pre{overflow:auto;background:#f2f6fb;padding:15px;border-radius:8px}pre code{border:0;padding:0}
+figure{margin:22px 0 24px}figure img{display:block;width:100%;height:auto;border-radius:8px;border:1px solid #d9e3ef}figcaption{font-size:14px;color:var(--sub);margin:6px 2px}
+table{width:100%;border-collapse:collapse;margin:14px 0 20px;font-size:15px}td,th{text-align:left;border-bottom:1px solid var(--edge);padding:9px 12px;vertical-align:top}
+td:first-child{min-width:7em;color:#18466a;font-weight:500}th{background:#ebf2fa;color:#334d6a;font-weight:600}tbody tr:nth-child(even){background:#f8fafd}
+tbody tr:hover{background:#eef6ff}section>:last-child{margin-bottom:0}
+@media(max-width:900px){
+.layout{display:block;padding:0 12px 24px}aside{height:auto;position:static;padding:16px 0 0}.brand,.tip,.kicker{display:none}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:3px}nav a{padding:5px 8px;gap:6px;font-size:14px}main{padding-top:12px}
+section,header{padding:20px}h2{font-size:24px}table{display:block;overflow-x:auto}td,th{padding:7px}td{min-width:8em}
+}
+@media print{
+@page{size:A4;margin:17mm 16mm}body,:root{background:white;font-size:10.5pt;line-height:1.6;print-color-adjust:exact}
+.layout,main{display:block;padding:0}aside{display:none}header,section{border:0;box-shadow:none;padding:0;margin:0;background:white}
+header{margin-bottom:7mm}section+section{break-before:page}h1{font-size:23pt}h2{font-size:18pt}h3{font-size:13pt}
+h2,h3,.label{break-after:avoid}figure,.warning,tr,blockquote,pre{break-inside:avoid}figure{margin:12px auto}figure img{max-height:93mm;object-fit:contain;border:none}
+table{display:table;font-size:9.5pt}td,th{padding:5px 8px}thead{display:table-header-group}pre{white-space:pre-wrap;overflow-wrap:anywhere}p{orphans:3;widows:3}
+}
+</style>
+</head><body>
+<div class="layout">
+<aside><a class="brand" href="#top"><img src="../../chemview_1024.png" alt="">ChemView</a>
+<div class="kicker">使用说明书</div><nav aria-label="章节目录"><a href="#start"><span>01</span>快速入门</a>
+<a href="#database"><span>02</span>稀土数据库</a>
+<a href="#catalog"><span>03</span>结构与导入</a>
+<a href="#3d"><span>04</span>结构与测量</a>
+<a href="#lig"><span>05</span>配位与替换</a>
+<a href="#results"><span>06</span>能量与频率</a>
+<a href="#logs"><span>07</span>计算管理</a>
+<a href="#thermo"><span>08</span>热化学与路径</a>
+<a href="#wave"><span>09</span>轨道与静电势</a>
+<a href="#si"><span>10</span>SI 提取与建模</a>
+<a href="#fig"><span>11</span>绘图与导出</a>
+<a href="#formats"><span>12</span>晶体与文件格式</a>
+<a href="#files"><span>13</span>设置与故障排查</a>
+<a href="#shortcuts"><span>14</span>快捷键与术语</a></nav>
+<p class="tip"><kbd>Ctrl+F</kbd> 查找内容<br><kbd>Ctrl+P</kbd> 打印或存为 PDF</p></aside>
+<main><header id="top"><h1>ChemView 使用说明书</h1>
+<p>从打开第一份计算日志开始，学习查看分子、筛选配体、核对计算结果和导出图表。</p>
+<p><b>公开版</b>　点击「稀土数据库」直接进入<a href="#catalog">结构与导入</a>。第 2 章展示另配研究数据时的界面，公开版不附带这些数据。</p>
+<div class="warning">关键几何参数和轨道结论，务必回到原始输出文件交叉核对，别只信渲染图。</div></header>
+<section id="start"><span class="label">01　快速入门</span><h2>第一次打开 ChemView</h2>
+<p>双击 <code>ChemView.exe</code>。首次使用英文界面时，从 <strong>View → Language · 中文</strong> 切换语言。程序会记住上次选择。</p>
+<ol><li>点「查看水分子示例」试用，或把日志和结构文件拖进欢迎页。按 <kbd>Ctrl+O</kbd> 可以一次选多个文件</li>
+<li>在上方标签间切换文件。在左侧「能量」表点一行，右侧显示该步的分子结构。只有坐标的文件可以直接查看结构</li>
+<li>左键拖动旋转，滚轮缩放。依次选中两个原子即可测距，选第二个时按住 <kbd>Ctrl</kbd>。点击空白取消选择</li></ol>
+<figure><img width="1380" height="850" src="../../docs/workbench.png" alt="欢迎页保留打开文件和水分子示例。右上角可直接进入稀土数据库、计算管理和文本编辑器。"><figcaption>欢迎页保留打开文件和水分子示例。右上角可直接进入稀土数据库、计算管理和文本编辑器。</figcaption></figure>
+<p>打开文件后，工具栏提供「打开」「保存」和「收敛曲线」。若数据面板被隐藏，在「视图」勾选「显示计算结果」。随时按 <kbd>F1</kbd> 查阅本说明。</p></section>
+<section id="database"><span class="label">02　稀土数据库 · 需另配研究库及 Qt WebEngine</span><h2>从目标金属找到可用的配体结构</h2>
+<p>配有研究库时，点击主工具栏的 <strong>稀土数据库 / Rare Earth Database</strong>，直接进入「金属模板」。左侧蓝色标记指示当前页。窄窗口只显示图标，将鼠标停在图标上可查看名称，放宽窗口可恢复文字。</p>
+<h3>用 DMAP 练习一次检索</h3>
+<ol><li>点左侧「稀土配体库」，搜索 <code>DMAP</code>。可继续按稀土金属、3d 金属、供体元素或净电荷筛选。需要三维结构时点「有源坐标」</li>
+<li>单击记录，在右侧核对结构、分子式、供体及来源。点击「加入清单」留待比较。需要批量选择时，勾选表格首列</li>
+<li>点左下角「打开当前 XYZ」，将当前结构送回工作台查看。需要独立文件时用「下载 XYZ」。若记录只有名称或 SMILES，请先查找带坐标的来源</li></ol>
+<figure><img width="1380" height="842" src="../../docs/research-library.png" alt="稀土配体库。选中行决定右侧详情和打开的结构，左侧复选框用于批量选择。"><figcaption>稀土配体库。选中行决定右侧详情和打开的结构，左侧复选框用于批量选择。</figcaption></figure>
+<h3>按任务选择页面</h3>
+<table><thead><tr><th scope="col">导航</th><th scope="col">适用操作</th></tr></thead><tbody><tr><td>金属模板</td><td>选择目标稀土和筛选依据，查看候选离子、配体证据及建模处理建议。可旋转右侧结构或导出筛选结果。</td></tr><tr><td>PNP 氢化</td><td>比较不同金属和辅助配体的 CyPNP 模型、几何参数及氢解位点。选中模型后可打开当前 XYZ。</td></tr><tr><td>配体检索</td><td>按配体或金属价态查阅具体先例，查看参考文献，汇总关注记录或导出配体 SDF。</td></tr><tr><td>稀土配体库</td><td>在去重配体组中查稀土和 3d 金属先例，筛选有源坐标的条目或导出主动学习清单。</td></tr><tr><td>结构与导入</td><td>搜索本机三维结构，查看配体参数，批量导入或进行配体替换。</td></tr><tr><td>主动学习</td><td>导入或粘贴计算结果，核对列名、金属和参考配体。用排序选择下一批候选，之后仍需独立验证。</td></tr><tr><td>结构换金属</td><td>读入单帧 XYZ，指定原子和目标金属。替换只改变指定位置的元素标签，坐标和顺序保持不变。</td></tr><tr><td>文献与说明</td><td>查阅记录的来源、收录范围和判断依据。</td></tr></tbody></table>
+<blockquote>模板匹配、替换结构和候选排序仅供初筛。若改换金属，请重新核对电荷、自旋、配位数与初始距离，再决定如何优化。</blockquote></section>
+<section id="catalog"><span class="label">03　结构与导入 · 公开版可用</span><h2>把已有结构加入配体库</h2>
+<p>若只想查看单个结构，直接在主窗口打开文件。需要反复检索或批量替换时，进入 <strong>稀土数据库（结构与导入）</strong>。</p>
+<ol><li>点击右上方「批量导入配体库」，选择 CIF、MOL2、MOL、SDF、XYZ、GJF 或含这些结构的 ZIP，按实际来源选择分类。导入完成后查看成功、重复和失败统计</li>
+<li>输入文件名、分子式、SMILES、编号或 DOI，结合来源和供体筛选。选中一行后可在右侧旋转结构，核对总电荷与供体编号。双击表格行或按「在工作台打开」</li>
+<li>「仅需复核」显示几何筛查异常的条目。「未复核」表示缺少检查结果。小窗口会将来源信息保留在右侧，拖动列表与预览之间的分隔条能调整宽度</li></ol>
+<figure><img width="1250" height="810" src="../../docs/library.png" alt="结构与导入。右侧显示三维预览及所选配体的参数。"><figcaption>结构与导入。右侧显示三维预览及所选配体的参数。</figcaption></figure>
+<p>「在线资源」集中提供 Complex Build 和 CCDC Access Structures。按来源网站的使用条件保存结构文件，再从本机导入。访问网站需要联网。</p>
+<h3>数据来源与适用范围</h3><p>已配置 tmQMg-L 独立数据库时，可在来源中选择「tmQMg-L」浏览该数据集。它与个人导入库使用各自的 SQLite 文件。</p>
+<p>「tmcinvdes·配体初筛库」的候选来自 Strandgaard 等人在 JACS Au 论文配套仓库公开的无条件单齿生成文件 <code>uncond_mono-raw50k.txt</code>。以 Sc–05 配位体系为目标进行中性单齿 N/O/P/S 配体几何初筛后，得到 2,086 个去重候选。ChemView 条目来自本次筛选的 <code>accepted.html</code>，并与配套 CSV 和 3D SDF 交叉核对。<a href="https://doi.org/10.1021/jacsau.5c00242">论文 DOI</a> · <a href="https://github.com/uiocompcat/tmcinvdes/tree/main/datasets/03_uncond-raw50k-generated_ligands">原始数据目录</a></p>
+<p>键长按 Pyykkö 共价半径和筛查容差检查。键长区间会重叠，工作台仍使用源 SDF 中记录的键型。检查结果仅用于筛查结构几何。新导入的结构会标为「未复核」。</p>
+<p>查看、切换或重置筛选条件不会改写坐标。请保留导入的原始文件，方便回查结构与来源。</p></section>
+<section id="3d"><span class="label">04　结构与测量</span><h2>确定视角、标记原子和比较结构</h2>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>效果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>左键水平拖动</td>
+<td>绕视窗 Y 轴旋转</td>
+</tr>
+<tr>
+<td>左键垂直拖动</td>
+<td>绕视窗 X 轴旋转</td>
+</tr>
+<tr>
+<td>右键水平拖动 / Ctrl+左键水平拖动</td>
+<td>绕 Z 轴转动（roll）</td>
+</tr>
+<tr>
+<td>右键垂直拖动</td>
+<td>缩放</td>
+</tr>
+<tr>
+<td>中键拖动 / Shift+左键拖动</td>
+<td>平移</td>
+</tr>
+<tr>
+<td>滚轮</td>
+<td>缩放</td>
+</tr>
+<tr>
+<td>左键双击</td>
+<td>复位视角</td>
+</tr>
+<tr>
+<td>点击原子</td>
+<td>查看该原子坐标</td>
+</tr>
+<tr>
+<td>Shift+点击 / Ctrl+点击</td>
+<td>多选原子，供键分析筛选</td>
+</tr>
+<tr>
+<td>点击空白</td>
+<td>清空选择</td>
+</tr>
+</tbody>
+</table>
+<p>点击「全屏」放大分子结构，按 <kbd>Esc</kbd> 返回。结构面板上的 <strong>C</strong> 和 <strong>#</strong> 可独立切换元素符号与原子序号，同时打开会显示如 C12 的标签。标签选项也控制选中原子和固定测量的前缀。</p>
+<h3>键级与测量</h3>
+<p>在「显示设置」里选择球棍、棒状或线框样式，也可以只更改选中的原子。需要简化画面时可隐藏氢原子或指定保留的氢。显示方式不改动原始坐标。</p>
+<p>按住 Shift 或 Ctrl 依次选两个原子，打开「键分析 → 手动设置键级」，按需要设为不成键、单键、双键、三键或虚线样式。自动识别的键级和手动画出的键都只用于显示。核对键指数时，请查看对应步骤的原始输出。</p>
+<p>在「键分析 → 重点键长与键角」中点表格行可定位原子。测量键角时第二个原子为顶点，二面角取决于四个原子的选择顺序。</p>
+<p>依次选中 2、3、4 个原子，用「键分析 → 固定所选测量」分别固定距离、键角、二面角。选择数不符时会给出提示。固定后选择集清空，测量值以点虚线和圆角标签标注在视窗中，标签会自动避让。只有当前帧原子元素顺序与固定时一致且原子可见时才绘制，否则在「管理固定测量」中显示「当前帧不可用」。</p>
+<p>「测量随步骤变化…」以结构步号为横轴绘制固定量，点击曲线点跳到对应帧。IRC 对话框底部的「固定测量曲线…」改用日志中的 IRC 反应坐标为横轴。存在缺失点时曲线不连线，四原子二面角不绘制趋势线。</p>
+<h3>结构对比与叠合</h3><p>「视图 → 结构对比与叠合…」。选择两份已打开结构及帧号。「并排」页并排显示两个视窗，「叠合」页以 Kabsch 刚体旋转叠合原子。</p>
+<p>「原子配对」留空时按原子顺序配对，要求两侧元素顺序一致。也可输入 <code>1:4, 2:6, 3:7</code>，编号从 1 开始，支持逗号、分号或空格分隔。至少 3 对不共线原子，同一原子不可重复配对，元素必须相同，不允许镜像叠合。摘要显示配对数、RMSD 与最大偏差。参考结构为蓝色棒状，待叠合结构为橙红色线框。「同步视角」默认勾选。叠合帧不保留晶胞。「导出 PNG」「保存叠合视图…」仅在叠合页可用。</p>
+<h3>三维工具与结构编辑</h3><p><strong>视图 → 三维工具 / View → 3D Tools</strong> 提供自动取景、框选、套索、颜色、透明度、隐藏碳上氢及前裁切平面。框选和套索使用一次后回到旋转，按 Shift 可追加。修改键色前依次选中两个相连原子。固定测量后拖动标签。裁切仅按原子中心深度隐藏原子及相连键。</p>
+<p>大结构快速预览使用 OpenGL 简化成键和原子显示，主要用于旋转、缩放、应用方向。驱动不可用时回到普通显示。可打开 <code>model/coal.pdb</code> 试用。PDB 读取坐标并合并 CONECT 和推断接触，替代位置优先选占据率较高者。需自行复核晶体边界和配位。</p>
+<p>打开 <code>model/NICS_scan/C16_NICS_2D.out</code> 可切换 Bq 采样点。虚中心从真实原子和几何导出中排除，若原文中穿插虚中心，后续显示序号会重排。请在原始输出中查对 NICS 对应点。</p>
+<p><strong>工具 → 3D 结构编辑器</strong> 可直接编辑坐标、在预览区选原子、平移、合并第一个 XYZ 结构或撤销。新结构在独立标签里打开。<strong>工具 → 结构助手</strong> 保留 SI 本地提取和 AI 功能，提取结果需先校验并确认，之后才能生成结构文件。</p></section>
+<section id="lig"><span class="label">05　配位与替换</span><h2>确认配体身份，再比较配位环境</h2>
+<p>在结构面板点「识别配体」。程序按金属周围的连接关系划分片段，再对照离线库。核对供体与原子编号，尤其注意桥联配体和缺氢结构。结果表首列可单独控制每个片段的标注。</p>
+<table>
+<thead>
+<tr>
+<th>匹配依据</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>拓扑匹配</td>
+<td>重原子元素、每个重原子上的氢数与连接关系与库内拓扑串一致，名称可信度最高</td>
+</tr>
+<tr>
+<td>分子式候选</td>
+<td>仅分子式一致，可能是同分异构体，取库中常用名或首条记录作参考</td>
+</tr>
+<tr>
+<td>未收录片段</td>
+<td>库中无对应分子式，只给出分子式与原子编号</td>
+</tr>
+</tbody>
+</table>
+<h3>空间占据与反应中心</h3><p><strong>研究 → 配位环境与空间占据 / Research → Coordination and %Vbur</strong> 以第一个所选原子为中心。未选择时优先用金属。若显示键不可靠，在上方填入供体编号后重新识别。点击接触或键角定位原子。几何类别仅在内置模板中比较排序后的角度偏差。桥氢、端氢、短 H···H 接触及咬合角均为候选线索。</p>
+<p>计算单个配体的占据率时，请先选中心，再完整选中目标配体并勾选「仅打开时所选原子」。否则统计范围可能涵盖整个配位环境。体素中心计数排除金属中心，默认半径 3.5 Å，格距 0.10 Å，Gemmi 范德华半径乘 1.17，可更改。色图显示各投影柱在球内被占据的比例。比较时固定原子范围、半径、氢处理和视角，检查网格敏感性。Excel 包含设置和逐柱计数。</p><p><strong>研究 → 反应中心 · IRC 和振型</strong> 可比较两个结构步骤、定位 IRC 两端，或分析选中振型的沿键相对位移。若无法唯一匹配，手选端点。原子必须按同一顺序排列。变化按绝对值排序，超过 350 个原子时仅比较两端已识别的键。可用 <code>model/IRC/DA_IRC.out</code> 试用。</p>
+<h3>从配体库替换配体</h3><ol><li>替换前先选中心金属，再选离去配体的供体。只选两个原子时，程序断开金属后按连通片段确定移除范围。额外选中原子时，移除范围为供体和所有后续选中原子</li>
+<li>点「研究 → 从配体库替换配体」，在配体列表中选新结构。单条替换需核对新供体并检查 M–L 距离及转角。原距离只是预览初值</li>
+<li>批量替换针对有供体编号的 tmcinvdes 记录。按 Ctrl 选 1–200 条，指定预筛距离，逐条比较 12 个刚性转角。忽略目标配位原子对，其他跨片段距离小于共价半径和的 85% 时记录碰撞。并列时优先保留最短碰撞距离较大的构型。先看预览和标记，再确认导出选中的 XYZ</li></ol>
+<p>单锚点替换不保证多齿配位正确。无碰撞不代表有利结合。所有替换结果均为未优化初猜，需检查质子化、电荷、自旋和构象。</p></section>
+<section id="results"><span class="label">06　能量与频率</span><h2>让图上的点与结构步骤对应</h2>
+<h3>找到能量最低的结构</h3>
+<p>左侧「能量」页用绿色标记最低能量的步骤，原始值相同的并列最低步会一并标记。点表格行或拖动结构下方的滑块切换步骤。要观察演化过程，请在播放按钮旁选择速度。</p>
+<p>打开「收敛曲线」查看优化步骤或 SCF 迭代。按住左键向右下拖出矩形可局部放大，向左上拖动退回上一级。使用能量换算时，先核实参考值和单位。每次电子迭代未必有独立几何。</p>
+<p>在「结果 → 能量图」「结果 → 结构优化」或「结果 → IRC / 反应路径」中点选有对应结构的数据点，在工作台查看几何。点「导出 GJF」后核对内存、核数、方法、基组、计算类型、电荷、多重度以及 ECP 等附加输入。对 IRC 端点应按验证目的修改计算类型。</p>
+<h3>复查虚频与振型</h3><p><strong>多步 Gaussian 日志</strong>　「频率」和「IR」优先显示最后一个正常结束的振动表。单击模式切换到对应结构，双击定位原文。若 Freq 后还有 Stable 或 NBO，摘要会单列前序频率任务的热化学数据。批量筛选仅在两段正常结束且原子顺序、打印坐标、电荷和多重度一致时引用前序频率，可通过「频率原文行」核对来源。前序的 H、G 不会填入末段能量栏。</p><p>在「频率」页选择包含位移向量的模式，再点击「振动动画」。勾选「运动路径」可查看双向箭头，勾选「高亮振动原子」可为参与明显的原子加上青绿色外圈。「显示幅度」控制动画和箭头的显示范围。可在分子结构下方调整播放速度。暂停后可导出当前画面或保存为 <code>.cvview</code>。</p>
+<p>红色负频率提示虚频。对预期过渡态，检查位移是否沿目标反应方向，再核对 IRC 两端。仅凭虚频数无法确认反应路径。</p>
+<h3>光谱与原始输出</h3>
+<p>在左侧「IR」「UV-Vis」核对谱峰。在「结果 → 光谱」查看已有的 NMR、ORD 或振电光谱记录。若没有数据，请确认原文件是否打印了对应表格。</p>
+<p><kbd>Ctrl+E</kbd> 打开文本编辑器。<kbd>Ctrl+F</kbd> 查找，<kbd>Ctrl+H</kbd> 替换，<kbd>Ctrl+Enter</kbd> 重新解析。「科音论坛」可打开论坛首页。编辑原文不会重跑计算，建议另存副本。普通保存写入纯文本，保留排版可导出 HTML。长任务可用「结果 → 实时查看输出」查看更新。</p></section>
+<section id="logs"><span class="label">07　计算管理</span><h2>用样例练习批量筛选</h2>
+<ol><li>点击主工具栏的 <strong>计算管理 / Calculations</strong>，或按 <kbd>Ctrl+Shift+M</kbd>。测量栏填写 <code>1-2, 2-1-3</code>，对应键长与夹角。计算前先确认文件之间的原子编号相同</li>
+<li>点「选文件」，在安装目录下选择 <code>model/spectra/NH3BF3_freq.out</code>。也可以选文件夹，递归读取 .log 和 .out。应用不会运行 Gaussian 或 ORCA</li>
+<li>扫描完成后，检查终止、优化、虚频和能量。双击打开文件，使用「定位原文 / 报错」查看来源行。「从末结构重建 GJF」只打开编辑窗口，重新核对电荷、多重度、方法、基组、ECP 和附加卡片，确认后保存</li>
+<li>筛选、排序后导出 Excel。点「保存筛选方案」记录路径、测量和筛选条件，以后用「载入并运行」重新扫描。方案依赖原文件，分享前检查本机路径</li></ol>
+<p>开始新批次时，点「重置」停止扫描、清空结果和测量输入，恢复默认筛选与排序。原始文件、已保存的方案和已导出的表格都会保留。</p>
+<h3>怎样读结果表</h3><p>能量和终止状态取末任务段，空白或横线表示缺值或无法核验。E 取 Gaussian SCF 或 ORCA 最后单点，不能当作任意后 HF 总能量。正常终止、几何收敛和结构性质分别检查。开壳层轨道边界请再核对自旋通道。</p>
+<p>若末段是性质分析，先检查「频率原文行」。多步日志中频率与能量可能来自不同的任务段，详见<a href="#results">能量与频率</a>。</p><p>选择有 G 和频率的两行可计算候选能垒，参照需无虚频，另一行有单虚频。核对总组成、电子态、计算级别、溶剂、温度、标准态及振型和 IRC。涉及多个物种时请先按反应计量汇总，勿直接对两个不同体系取差。</p></section>
+<section id="thermo"><span class="label">08　热化学与路径</span><h2>选定统一的能量基准</h2>
+<p><strong>结果 → 热力学与路径 → 热力学汇总表</strong> 保留原 H、G，并将校正项单列。qRRHO 熵修正仅处理正频，阈值 100 cm⁻¹，平均转动惯量 10⁻⁴⁴ kg·m²，加入 G 的量为 −TΔS。1 atm 到 1 M 校正按每个物种 RT ln(0.08205736608 T) 计算，反应量需结合化学计量。</p>
+<p>恒压 RRHO 变温估算只对具备初始温度、压力、H、G、转动温度和完整振动频率的 Gaussian 任务启用。按原 H、S 和平动、转动、振动的温度差估算，假设电子态不变。不得据此推断溶剂响应、构象分布或自旋平衡。常规校正请使用源温度。信息不全、状态异常或条件不符时不填校正结果。</p>
+<small>计算说明可参阅 <a href="https://glaserr.missouri.edu/vitpub/teaching/8330f16/Thermochemistry_in_Gaussian.pdf">Thermochemistry in Gaussian</a> 及 <a href="https://github.com/patonlab/GoodVibes/blob/master/goodvibes/thermo.py">GoodVibes 热化学方法</a>。与外部程序核对时请统一参数。</small>
+<h3>反应能量剖面</h3><p>打开「结果 → 热力学与路径 → 反应能量剖面」，按反应顺序录入各点。对包含多个物种的状态，先检查计量系数和参照物。比较不同路径时，明确每条路径独立归零还是共用同一参考能量。</p>
+<p>在「热力学与路径」中还可以查看扫描与轨迹。需要同时展示多条路径，请使用「绘图 → 多路径能量图」。</p></section>
+<section id="wave"><span class="label">09　轨道与静电势</span><h2>从波函数生成轨道图</h2>
+<p>在 <strong>工具 → Multiwfn 工作台</strong> 选择本机的 <code>Multiwfn.exe</code>，核对输出目录和线程数。程序会记住路径。只有二进制检查点时，先用「工具 → CHK 转 FChK」生成格式化检查点。</p>
+<p>打开含完整基组和分子轨道系数的 <code>.fchk</code>，选择「结果 → 显示波函数轨道」，确认轨道编号、自旋通道与网格质量。若已有轨道 Cube，可直接打开。</p>
+<p><strong>轨道配色</strong>　计算前点「轨道配色」，或在已识别的轨道 Cube 下方点「配色」。六套预设依次为蓝橙、红蓝、青绿、靛灰、青黄、紫橙。左侧色块表示正相位，右侧表示负相位。点击色块可输入自定义颜色，点「互换」交换配色，拖动滑块调整深浅。点「取消」恢复原配色。颜色仅改变显示，不改变波函数和等值面阈值。用「文件 → 保存当前视图」保留配色。</p><p>在「绘图 → 前线轨道四联图」中，点选一行轨道 Cube，使用「轨道配色」单独更改该分图。已渲染的图片保留原色。批量出图的配色入口位于「工具 → Multiwfn 工作台 → 一键分析 → 轨道图与能级」。</p>
+<h3>电荷、势能与拓扑</h3>
+<table><thead><tr><th scope="col">菜单路径</th><th scope="col">怎样使用</th></tr></thead><tbody><tr><td>结果 → 原子与电荷</td><td>在「电荷分布」中切换分析方法和原文行，也可导入外部电荷。比较 Mulliken、Hirshfeld、CM5、NPA 或 APT 时需注明各自定义。</td></tr><tr><td>结果 → 等值面与密度</td><td>载入 Cube，调整等值、正负相位和数据集。显示密度差时先确认两份网格一致，并明确 A − B 的顺序。</td></tr><tr><td>结果 → 静电势与拓扑</td><td>「分子表面静电势」需要电子密度 Cube 定义表面，再用静电势 Cube 着色。检查坐标与覆盖范围，灰色区域可能超出了网格。</td></tr><tr><td>AIM / BCP 临界点</td><td>从「静电势与拓扑」读入 Multiwfn 的 CPprop.txt。核对几何、临界点类型与原始数值。</td></tr><tr><td>NCI / RDG 与密度差</td><td>从「等值面与密度」载入 RDG 和 sign(λ₂)ρ 数据，绘制散点图。两份文件应来自同一结构及网格。</td></tr></tbody></table>
+<h3>调用外部程序</h3><p><strong>一键分析</strong>支持重组能、UV-Vis、静电势定量、反应位点、IR / Raman、平面性、轨道图与能级、静电势着色图。选择任务并添加文件，点「开始分析」。详见<a id="analysis-guide" href="../../QuickAnalysis.html">一键分析使用说明</a>。</p>
+<p><strong>手动分析</strong>可启动交互菜单，按编号或关键词筛选右侧菜单。单击填入命令后按回车发送，也可运行命令脚本或打开原生控制台。</p>
+<p>若某项分析需要 Gaussian、Multiwfn 或 VMD，请先在本机正确安装并配置相应程序。打开结果文件本身不会提交计算。</p></section>
+<section id="si"><span class="label">10　SI 提取与建模</span><h2>从补充材料提取并复核坐标</h2>
+<ol><li>打开「工具 → 结构助手 → SI 结构提取」，选择 PDF、输出目录和页码范围。选择「本地提取」可以离线读取文字层。扫描件请先做 OCR，逐行复核元素符号、小数点和负号</li>
+<li>点「提取并校验」，选择记录并检查问题列表。对照原文补充单位、电荷、多重度。多选批量修订前，先确定所有选中记录确实共用这组参数</li>
+<li>重新校验所选结构。<code>needs_review</code> 表示还需要人工复核。通过校验且状态为 <code>ok</code> 后，确认所选行并导出 XYZ 或 GJF。可再次打开 <code>extracted.json</code> 继续处理</li>
+<li>导出 GJF 时核对 Gaussian 路由行。使用 Gen 或 GenECP 时提供与元素匹配的附加输入。仅在确认多份结构共用计算设置时批量生成，Slurm 脚本需另行检查集群路径</li></ol>
+<blockquote>坐标单位、电荷和多重度需要独立证据。程序校验通过只说明已满足检查规则。</blockquote>
+<h3>命令行与可选的 AI 提取</h3>
+<p>可在源码目录的 PowerShell 中运行下面的本地提取示例。请替换 PDF 文件名与页码。<code>--no-write</code> 仅输出 JSON 供复核。</p>
+<pre><code>python -B .\si_extract.py ".\SI.pdf" -o .\si_out --pages 117-119 --local --no-write</code></pre>
+<p>选择 AI 提取或建模前，核对文档是否允许发送至所选服务。SI 提取的接口密钥、地址和模型由环境变量 <code>SI_API_KEY</code>、<code>SI_API_BASE</code>、<code>SI_MODEL</code> 指定。不要在输入文件中保存密钥。</p></section>
+<section id="fig"><span class="label">11　绘图与导出</span><h2>保存清晰的结构图和分析图</h2>
+<p>先调整结构方向和标注，点击「导出 PNG」。选择目标尺寸和背景，再单独勾选步骤信息、选中高亮或固定测量。预览无误后另存。图片皮肤不写入结构 PNG。</p>
+<h3>从「绘图」菜单输出</h3><p>打开「绘图」菜单可选择拼版、轨道图、能量图或动画。在工作台选中 IR、UV-Vis、SCF 或轨道能级图后，点「绘图 → 导出当前图表」可保存 SVG、PDF 或 PNG。</p>
+<p><strong>结构拼版</strong> 按标签选择结构，拖动排序，双击改题。可统一视角、尺度，按相同原子顺序叠合。导入的普通图片保留原比例。可出整图或分图。支持 PNG、TIFF、PDF、SVG，宽度以毫米指定，分辨率可选 300、600、1200 DPI。位图与等值面在矢量文件内仍含栅格内容。单张位图设有 145 MP 上限。</p>
+<p><strong>轨道四联图</strong> 可在 Multiwfn 工作台的轨道分析中点「四轨道」，核对 H−1、H、L、L+1 的自旋、轨道编号及等值面，再运行。将四张图导入拼版，或打开四个 Cube。四联图标题仅在确认顺序后设置。点选轨道 Cube 所在行，点击「轨道配色」可单独调整该分图。左色为正相位，右色为负相位。导入的 PNG 等图片保留原色。</p>
+<p><strong>多路径能量图</strong> 可从计算管理送入所选记录，也可手填绝对能量。双击修改路径名、顺序和图题。默认各路径单独归零，可勾选共用首行参照。勾选 TS 后用虚线连接，差值相对此路径前一步。插图栏填主界面文件标签序号，从 1 开始。</p>
+<p><strong>动画</strong> 选定频率模式后导出一个周期，也可指定步骤范围导出轨迹。GIF 为白底结构，长轨迹均匀抽取最多 120 帧。帧率只是播放设置。</p>
+<h3>保留可复现的视图</h3>
+<p>需要坐标时选「文件 → 当前帧另存为 XYZ」。需要保留显示状态时选「文件 → 保存当前视图」。</p>
+<p>以 ZIP 保存当前帧、相机四元数、缩放和平移、背景、分子与逐原子样式、标签与可见性开关、选中原子、固定测量、振动、电荷/空腔/AIM 叠加及 Cube 网格。打开 <code>.cvview</code> 后编辑器只读，状态栏显示来源路径与步号。此后「保存」直接回写该视图文件。文件为单帧快照，格式版本 1，网格数据上限 128 MiB。源文件被移动后仍可打开。</p></section>
+<section id="formats"><span class="label">12　晶体与文件格式</span><h2>按文件内容选择打开方式</h2>
+<p>用「晶体 → 打开晶体文件」载入带晶胞的结构。在「晶体工作台」核对晶格参数、原子位点和占有率。叠加网格前，检查晶胞方向、坐标原点和单位。可在「网格切片与等值面」调整显示。</p>
+<table>
+<thead>
+<tr>
+<th>类型</th>
+<th>扩展名</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>文本计算输出</td>
+<td><code>.log</code></td>
+<td>优化、频率、NBO、NMR 等文本结果</td>
+</tr>
+<tr>
+<td>文本计算输出</td>
+<td><code>.out</code></td>
+<td>Gaussian、ORCA 等程序的文本输出</td>
+</tr>
+<tr>
+<td>XYZ 结构</td>
+<td><code>.xyz</code></td>
+<td>单帧或多帧直角坐标。可读取带晶胞信息的扩展注释</td>
+</tr>
+<tr>
+<td>格式化检查点</td>
+<td><code>.fchk</code></td>
+<td>Gaussian 格式化检查点，读取结构、能量、电荷和偶极矩</td>
+</tr>
+<tr>
+<td>Tripos MOL2</td>
+<td><code>.mol2</code></td>
+<td><code>@&lt;TRIPOS&gt;ATOM</code> 与 <code>@&lt;TRIPOS&gt;BOND</code> 段</td>
+</tr>
+<tr>
+<td>SDF</td>
+<td><code>.sdf</code></td>
+<td>多记录 MOL。每条记录作为一个结构帧</td>
+</tr>
+<tr>
+<td>Gaussian 输入</td>
+<td><code>.gjf</code></td>
+<td>读取路由段、电荷与多重度、直角坐标。可在文本编辑器中修改后重新解析</td>
+</tr>
+<tr>
+<td>CIF</td>
+<td><code>.cif</code></td>
+<td>读取 <code>_atom_site</code> 循环。支持直角坐标与分数坐标，分数坐标需同时给出晶胞参数</td>
+</tr>
+<tr>
+<td>VASP 结构与轨迹</td>
+<td>POSCAR、CONTCAR、XDATCAR、OUTCAR、vasprun.xml、.vasp</td>
+<td>含晶胞的步骤可进入晶体工作台</td>
+</tr>
+<tr>
+<td>VASP 网格</td>
+<td>CHG、CHGCAR、PARCHG、AECCAR0/1/2、ELFCAR、LOCPOT</td>
+<td>在「晶体」菜单打开切片和等值面</td>
+</tr>
+<tr>
+<td>VESTA 结构</td>
+<td>.vesta、VESTA 文本格式的 .vst</td>
+<td>直接读取工程中的结构、晶胞、占有率和对称操作</td>
+</tr>
+<tr>
+<td>XCrySDen</td>
+<td>.xsf、.axsf</td>
+<td>原子、晶格、轨迹和单帧三维数据网格</td>
+</tr>
+<tr>
+<td>晶体标量网格</td>
+<td>.grd、.pgrid、.ggrid</td>
+<td>先打开匹配的晶体结构，再叠加网格。二进制网格限 VESTA 3 未压缩单通道数据</td>
+</tr>
+<tr>
+<td>Materials Studio</td>
+<td>.xsd、.xtd、.car、.arc</td>
+<td>读入结构和可用的晶胞信息，未展开的复杂对称性须先核查</td>
+</tr>
+<tr>
+<td>Gaussian Cube</td>
+<td><code>.cube</code>、<code>.cub</code></td>
+<td>读取原子坐标与网格数据，打开后显示等值面。大文件解析耗时随网格点数增加</td>
+</tr>
+<tr>
+<td>视图快照</td>
+<td><code>.cvview</code></td>
+<td>ZIP 保存的单帧视图，包含坐标、相机、样式与测量标注。打开后编辑器只读</td>
+</tr>
+<tr><td>蛋白质与分子坐标</td><td>.pdb</td><td>读入原子和连接记录，检查替代位置和推断的接触</td></tr></tbody>
+</table>
+<p>若主窗口无法识别辅助数据，请从「结果」进入对应分析页载入。查看元素性质可用「工具 → 元素周期表」，支持搜索、按性质着色及 PNG 导出。</p></section>
+<section id="files"><span class="label">13　设置与故障排查</span><h2>恢复工作区，排查显示问题</h2>
+<h3>启动、语言与外观</h3>
+<p>把整个程序文件夹保存在同一位置。要在桌面启动，请为 <code>ChemView.exe</code> 建立快捷方式。重复启动会回到现有窗口。需要重新选择关闭或最小化时，请用「文件 → 恢复退出提示」。</p>
+<p>「视图」菜单可切换语言、调整或导入字体、换肤和设置图片背景。稀土数据库使用独立的浅色界面和系统界面字体。结构与导入页跟随界面语言。另配研究库时，资料正文保留中文。</p>
+<p>「文件 → 工作区」可保存原文件路径、结构步骤、视角和固定标注。请先保存未命名结构和编辑内容，移动工作区时一并保留原文件。外部网格可另存为视图快照。</p>
+<h3>常见问题</h3>
+<table><thead><tr><th scope="col">现象</th><th scope="col">检查方法</th></tr></thead><tbody><tr><td>更新后界面没变</td><td>通过「文件 → 退出」彻底关闭旧进程，再从目标目录启动。检查桌面快捷方式指向的程序。</td></tr><tr><td>看不到「打开当前 XYZ」</td><td>公开版请点「在工作台打开」。另配研究库时，先到「PNP 氢化」「稀土配体库」或「结构换金属」选择带坐标的结构。「结构与导入」使用「在工作台打开」。</td></tr><tr><td>打开文件后没有结构</td><td>用文本编辑器确认文件包含完整的原子坐标块。晶体分数坐标需要晶胞参数。</td></tr><tr><td>频率页为空</td><td>搜索原文中的 Frequencies 和任务结束行。确认所选任务输出了振动表。只有频率值而没有位移向量时，无法播放振型。</td></tr><tr><td>Cube 无法叠加</td><td>核对当前步骤与 Cube 的元素顺序、坐标和网格。不要将其他构型的标量场强行套到当前结构。</td></tr><tr><td>轨道生成失败</td><td>核对 Multiwfn 路径、输出目录写入权限及 FCHK 中的基组和轨道系数。先在手动分析页查看原始报错。</td></tr></tbody></table>
+<h3>本机自检</h3><p>双击 <code>ChemView.exe</code> 启动。移动程序时请保留整个文件夹。若需要自检，在程序目录打开 PowerShell，运行 <code>.\ChemView.exe --self-test</code>。结果保存到系统临时目录，文件名为 <code>ChemView-2.0.0-check-*.json</code>。自检读取安装包样例，不提交任务。</p>
+<p>「工具 → Python 控制台」可在本机直接执行代码。请只运行已检查的脚本。第三方组件的许可信息见「帮助 → Qt 和第三方许可」。</p></section>
+<section id="shortcuts"><span class="label">14　快捷键与术语</span><h2>常用快捷键与中英文对照</h2><table>
+<thead>
+<tr>
+<th>快捷键</th>
+<th>功能</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Ctrl+O</code></td>
+<td>打开</td>
+</tr>
+<tr>
+<td><code>Ctrl+S</code></td>
+<td>保存</td>
+</tr>
+<tr>
+<td><code>Ctrl+F</code></td>
+<td>查找</td>
+</tr>
+<tr>
+<td><code>Ctrl+H</code></td>
+<td>查找替换</td>
+</tr>
+<tr>
+<td><code>Ctrl+Enter</code></td>
+<td>刷新结构</td>
+</tr>
+<tr>
+<td><code>Ctrl+E</code></td>
+<td>工作台 / 文本编辑器切换</td>
+</tr>
+<tr>
+<td><code>Ctrl+F4</code></td>
+<td>关闭当前文件标签页</td>
+</tr>
+<tr>
+<td><code>Esc</code></td>
+<td>返回工作台</td>
+</tr>
+<tr>
+<td><code>Ctrl+=</code> / <code>Ctrl+-</code></td>
+<td>增大 / 减小字号</td>
+</tr>
+<tr>
+<td>鼠标左键双击</td>
+<td>复位视角</td>
+</tr>
+<tr><td>Ctrl+Shift+M</td><td>计算管理</td></tr><tr><td>F1</td><td>使用说明书</td></tr></tbody>
+</table><h3>中英文术语</h3><table>
+<thead>
+<tr>
+<th>中文</th>
+<th>English</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>键长</td>
+<td>Bond length</td>
+</tr>
+<tr>
+<td>键角</td>
+<td>Bond angle</td>
+</tr>
+<tr>
+<td>二面角</td>
+<td>Dihedral angle</td>
+</tr>
+<tr>
+<td>键属性</td>
+<td>Bond properties</td>
+</tr>
+<tr>
+<td>重点键长与键角</td>
+<td>Key bond lengths and angles</td>
+</tr>
+<tr>
+<td>显示设置</td>
+<td>Display settings</td>
+</tr>
+<tr>
+<td>复位视角</td>
+<td>Reset view</td>
+</tr>
+<tr>
+<td>导出的 PNG</td>
+<td>Exported PNG</td>
+</tr>
+<tr>
+<td>结构帧</td>
+<td>Structure frame</td>
+</tr>
+<tr>
+<td>原子电荷</td>
+<td>Atomic charge</td>
+</tr>
+<tr>
+<td>静电势</td>
+<td>Electrostatic potential (ESP)</td>
+</tr>
+<tr>
+<td>等值面</td>
+<td>Isosurface</td>
+</tr>
+<tr>
+<td>等值线</td>
+<td>Contour</td>
+</tr>
+<tr>
+<td>电子密度</td>
+<td>Electron density</td>
+</tr>
+<tr>
+<td>波函数</td>
+<td>Wavefunction</td>
+</tr>
+<tr>
+<td>临界点</td>
+<td>Critical point</td>
+</tr>
+<tr>
+<td>键临界点</td>
+<td>Bond critical point (BCP)</td>
+</tr>
+<tr>
+<td>势能面扫描</td>
+<td>Potential energy surface scan</td>
+</tr>
+<tr>
+<td>内禀反应坐标</td>
+<td>Intrinsic reaction coordinate (IRC)</td>
+</tr>
+<tr>
+<td>自然键轨道</td>
+<td>Natural bond orbital (NBO)</td>
+</tr>
+<tr>
+<td>自然布居分析</td>
+<td>Natural population analysis (NPA)</td>
+</tr>
+<tr>
+<td>振动频率</td>
+<td>Vibrational frequency</td>
+</tr>
+<tr>
+<td>虚频</td>
+<td>Imaginary frequency</td>
+</tr>
+<tr>
+<td>零点能</td>
+<td>Zero-point energy (ZPE)</td>
+</tr>
+<tr>
+<td>换肤</td>
+<td>Appearance</td>
+</tr>
+<tr>
+<td>图片皮肤</td>
+<td>Image Skin</td>
+</tr>
+<tr>
+<td>固定测量</td>
+<td>Pinned Measurement</td>
+</tr>
+<tr>
+<td>结构对比与叠合</td>
+<td>Compare and Overlay Structures</td>
+</tr>
+<tr>
+<td>叠合</td>
+<td>Overlay</td>
+</tr>
+<tr>
+<td>波函数轨道</td>
+<td>Wavefunction Orbitals</td>
+</tr>
+<tr>
+<td>保存视图</td>
+<td>Save View</td>
+</tr>
+</tbody>
+</table></section>
+</main></div>
+<script>
+if (!location.pathname.includes("/output/manual/")) {
+ document.getElementById("analysis-guide").href="QuickAnalysis.html";
+}
+const contents=Array.from(document.querySelectorAll("main section"));
+const links=document.querySelectorAll("nav a");
+let active=-1;
+function markSection(){
+ let next=0;
+ for (let i=0;i<contents.length;i++) if(contents[i].getBoundingClientRect().top<innerHeight*.27)next=i;
+ if(next===active)return;
+ if(active>=0)links[active].removeAttribute("aria-current");
+ active=next;links[next].setAttribute("aria-current","location");
+}
+addEventListener("scroll",markSection,{passive:true});addEventListener("resize",markSection);markSection();
+</script></body></html>

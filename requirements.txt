@@ -3,3 +3,4 @@ shiboken6==6.12.0
 numpy==2.5.5
 pypdf==7.1.0
 gemmi==0.7.5
+Pillow==13.0.0

@@ -43,7 +43,7 @@ HARTREE2KCAL = 627.5094740631
 HARTREE2KJ = 2625.4996394799
 HARTREE2EV = 27.211386245988
 R_KCAL = 0.00198720425864083  # kcal / (mol K)
-R_HARTREE = 0.00031697525      # Eh / (mol K)  (= R_KCAL / HARTREE2KCAL)
+R_HARTREE = R_KCAL / HARTREE2KCAL      # Eh / (mol K)  (= R_KCAL / HARTREE2KCAL)
 # Ideal-gas standard-state change 1 atm (24.465 L/mol) -> 1 M at 298.15 K.
 STANDARD_STATE_1ATM_TO_1M_KCAL = R_KCAL * 298.15 * math.log(24.4654)
 
@@ -80,7 +80,6 @@ _THERMO_LABELS = (
     ("G_thermal", "Sum of electronic and thermal Free Energies="),
 )
 _SCF_RE = re.compile(r"SCF Done:\s*E\([^)]*\)\s*=\s*(" + _NUM + r")")
-_FREQ_RE = re.compile(r"Frequencies\s*--\s*(.*)")
 _METHOD_RE = re.compile(r"^\s*#p?\s", re.I)
 _CHARGE_RE = re.compile(r"Charge =\s*(-?\d+)\s+Multiplicity =\s*(\d+)")
 
@@ -93,11 +92,12 @@ class JobRecord:
         self.name = Path(path).name
         self.label = Path(path).stem
         self.method = ""
-        self.charge = 0
-        self.mult = 1
+        self.charge = None
+        self.mult = None
         self.energy = None          # electronic energy (last SCF Done)
         self.thermo = {}            # key -> float (Eh)
         self.freqs = []             # all harmonic frequencies (cm^-1)
+        self.freq_line = None       # first mode in the source log (1-based)
         self.imag = []              # negative frequencies (cm^-1)
         self.converged = None       # True / False / None (unknown)
         self.ts = False             # user-marked transition state
@@ -126,97 +126,31 @@ def parse_job(path, text=None):
     """
     record = JobRecord(path)
     if text is None:
-        text = Path(path).read_text(encoding="utf-8", errors="replace")
-    upper_head = "\n".join(text.splitlines()[:300])
-    if "ORCA" in upper_head:
-        record.kind = "ORCA"
-        m = re.search(r"FINAL SINGLE POINT ENERGY\s+(" + _NUM + r")", text)
-        if m:
-            record.energy = _to_float(m.group(1))
-    elif "Gaussian" in upper_head or _SCF_RE.search(text):
-        record.kind = "Gaussian"
-        scf = list(_SCF_RE.finditer(text))
-        if scf:
-            record.energy = _to_float(scf[-1].group(1))
-    else:
-        record.kind = Path(path).suffix.lower().lstrip(".") or "text"
-
-    for key, needle in _THERMO_LABELS:
-        found = list(re.finditer(re.escape(needle) + r"\s*(" + _NUM + r")", text))
-        if found:
-            record.thermo[key] = _to_float(found[-1].group(1))
-
-    for match in _FREQ_RE.finditer(text):
-        for token in match.group(1).split():
-            try:
-                value = _to_float(token)
-            except ValueError:
-                continue
-            record.freqs.append(value)
-            if value < -1e-6:
-                record.imag.append(value)
-
-    cm = _CHARGE_RE.search("\n".join(text.splitlines()[:1000]))
-    if cm:
-        record.charge, record.mult = int(cm.group(1)), int(cm.group(2))
-
-    lines = text.splitlines()
-    for i, line in enumerate(lines[:300]):
-        if _METHOD_RE.match(line):
-            parts = [line.strip()]
-            for nxt in lines[i + 1:i + 12]:
-                if re.match(r"^\s*-{6,}\s*$", nxt):
-                    break
-                parts.append(nxt.strip())
-            record.method = " ".join(parts)
-            break
-
-    if re.search(r"Normal termination", text, re.I):
-        record.converged = True
-    elif re.search(r"Error termination", text, re.I):
-        record.converged = False
-    return record
+        if str(path).lower().endswith(".gz"):
+            import gzip
+            with gzip.open(path,"rt",encoding="utf-8",errors="replace") as stream:
+                text=stream.read()
+        else:
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+    from chemview_audit import job_meta
+    return job_meta(record, text)
 
 
 # --------------------------------------------------------------------------
 # Thermochemistry corrections
 # --------------------------------------------------------------------------
 
-def standard_state_correction(kind="1atm_to_1M"):
-    """Return the Gibbs correction in Hartree for a standard-state change.
-
-    ``1atm_to_1M`` adds RT ln(24.465) at 298.15 K (+1.89 kcal/mol).
-    ``1M_to_1atm`` is its negative.
-    """
-    value = STANDARD_STATE_1ATM_TO_1M_KCAL / HARTREE2KCAL
-    return value if kind != "1M_to_1atm" else -value
+def standard_state_correction(kind="1atm_to_1M", temperature=298.15):
+    """Ideal-gas standard state correction per species, Eh."""
+    if not math.isfinite(temperature) or temperature<=0 or kind not in ("1atm_to_1M","1M_to_1atm"):
+        raise ValueError("Invalid standard state or temperature")
+    value=R_HARTREE*temperature*math.log(.08205736608096*temperature)
+    return value if kind=="1atm_to_1M" else -value
 
 
-def qrrho_entropy_correction(freqs, temperature=298.15, cutoff=100.0):
-    """Grimme quasi-RRHO entropy correction (Eh) for a set of frequencies.
-
-    Implements the smooth switching between RRHO and free-rotor entropy for
-    low-lying modes described by Li, Gomes & Sharada (2015).  The returned
-    value is ``T * (S_qRRHO - S_RRHO)`` and should be *added* to G.
-    """
-    if not freqs:
-        return 0.0
-    omega = np.abs(np.asarray(freqs, dtype=float))  # cm^-1
-    omega = omega[omega > 1e-9]
-    if omega.size == 0:
-        return 0.0
-    beta = 1.0 / (R_HARTREE * temperature)          # Eh^-1
-    hc_over_kT = (1.438776877 * omega) / temperature  # h c w / k T
-    # RRHO vibrational entropy (Eh/K)
-    s_rrho = (hc_over_kT / (np.expm1(hc_over_kT)) -
-              np.log1p(-np.exp(-hc_over_kT))) * R_HARTREE
-    # Free-rotor entropy for a mode (Eh/K), with a realistic minimal value.
-    s_rot = R_HARTREE * (0.5 + np.log(np.maximum(hc_over_kT, 1e-6) / 2.0 / math.pi))
-    s_rot = np.maximum(s_rot, R_HARTREE * 0.5)
-    # Smooth switching function.
-    f = 1.0 / (1.0 + (cutoff / np.maximum(omega, 1e-6)) ** 4)
-    s_qrrho = f * s_rrho + (1.0 - f) * s_rot
-    return float(temperature * np.sum(s_qrrho - s_rrho))
+def qrrho_entropy_correction(freqs, temperature=298.15, cutoff=100.):
+    from chemview_audit import entropy_shift
+    return entropy_shift(freqs,temperature,cutoff,R_HARTREE)
 
 
 ENERGY_KINDS = (
@@ -337,6 +271,7 @@ class ProfileWidget(QWidget):
             value = point.get("value")
             color = QColor("#c2410c") if point.get("ts") else QColor("#1d4ed8")
             if value is None:
+                rects.append((0,0,-1,-1))
                 continue
             y = y_of(value)
             half = step * 0.32
@@ -348,7 +283,7 @@ class ProfileWidget(QWidget):
             # label above step
             painter.setFont(font_bold)
             painter.setPen(color)
-            name = str(display(point.get("label", "")))
+            name = QFontMetricsF(font_bold).elidedText(str(display(point.get("label", ""))),Qt.ElideRight,max(1,int(step-6)))
             tw = metrics.horizontalAdvance(name)
             painter.drawText(QPointF(cx - tw / 2, y - 9), name)
             # energy value below step
@@ -465,7 +400,7 @@ class ReactionProfileDialog(QDialog):
             Message("标签", "Label"), Message("类型", "Type"), Message("文件", "File"),
             Message("方法", "Method"), Message("电荷/自旋", "Charge/Mult"),
             Message("能量 / Eh", "Energy / Eh"), Message("虚频", "Imag. freq"),
-            Message("收敛", "Converged"), Message("TS", "TS"),
+            Message("正常终止", "Normal exit"), Message("TS", "TS"),
         ]
 
         layout = QVBoxLayout(self)
@@ -492,6 +427,13 @@ class ReactionProfileDialog(QDialog):
         add_item(self.ref_combo, Message("最低点", "Lowest point"), "lowest")
         add_item(self.ref_combo, Message("手动指定…", "Choose…"), "manual")
         controls.addWidget(self.ref_combo)
+        self.reference_step = QSpinBox()
+        self.reference_step.setRange(1,1000000)
+        self.reference_step.setPrefix("N° ")
+        self.reference_step.setEnabled(False)
+        self.reference_step.valueChanged.connect(self.refresh)
+        self.ref_combo.currentIndexChanged.connect(lambda: self.reference_step.setEnabled(self.ref_combo.currentData()=="manual"))
+        controls.addWidget(self.reference_step)
         controls.addWidget(text_widget(QLabel, Message("单位", "Unit")))
         self.unit_combo = QComboBox()
         for unit, _ in ENERGY_UNITS:
@@ -503,6 +445,7 @@ class ReactionProfileDialog(QDialog):
         self.table = _make_table()
         self.table.setColumnCount(len(self.headers))
         bind_text(self.table, "setHorizontalHeaderLabels", self.headers)
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed)
         self.table.itemChanged.connect(self.on_item_changed)
         layout.addWidget(self.table, 1)
 
@@ -549,6 +492,7 @@ class ReactionProfileDialog(QDialog):
             except (OSError, ValueError) as exc:
                 QMessageBox.warning(self, self.windowTitle(), f"{path}\n{error_text(exc)}")
         self.rebuild_table()
+        self.refresh()
 
     def current_row(self):
         return self.table.currentRow()
@@ -582,13 +526,21 @@ class ReactionProfileDialog(QDialog):
         for i, record in enumerate(self.records):
             values = [
                 record.label, record.kind, record.name, record.method,
-                f"{record.charge}/{record.mult}", _fmt(record.energy, 6),
+                f"{record.charge if record.charge is not None else '-'}/{record.mult or '-'}", _fmt(record.energy, 6),
                 str(record.n_imag) if record.freqs else "—",
                 {True: "YES", False: "NO", None: "—"}[record.converged],
                 "YES" if record.ts else "NO",
             ]
             for j, value in enumerate(values):
                 item = QTableWidgetItem(str(value))
+                if j == 6 and record.freq_line:
+                    item.setToolTip(display(Message("频率原文第 %d 行", "Frequencies at line %d") % record.freq_line))
+                if j!=0:
+                    item.setFlags(item.flags() & ~Qt.ItemIsEditable)
+                if j==8:
+                    item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
+                    item.setCheckState(Qt.Checked if record.ts else Qt.Unchecked)
+                    item.setText("")
                 if j in (5, 6, 7):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 self.table.setItem(i, j, item)
@@ -601,7 +553,7 @@ class ReactionProfileDialog(QDialog):
             self.records[item.row()].label = item.text()
             self.refresh()
         elif item.column() == 8 and 0 <= item.row() < len(self.records):
-            self.records[item.row()].ts = item.text().strip().upper() == "YES"
+            self.records[item.row()].ts = item.checkState()==Qt.Checked
             self.refresh()
 
     def on_point_clicked(self, index):
@@ -613,17 +565,20 @@ class ReactionProfileDialog(QDialog):
         kind = self.kind_combo.currentData()
         factor = dict(ENERGY_UNITS)[self.unit_combo.currentText()]
         records = self.records
-        absolute = [r.energy_by_kind(kind) for r in records]
+        absolute = [r.energy_by_kind(kind) if r.usable else None for r in records]
         usable = [v for v in absolute if v is not None]
         if not usable:
             return [None] * len(records), None
         mode = self.ref_combo.currentData()
         if mode == "first":
-            reference = next((v for v in absolute if v is not None), usable[0])
+            reference = absolute[0]
         elif mode == "lowest":
             reference = min(usable)
-        else:  # manual: use the first valid point as a simple deterministic fallback
-            reference = usable[0]
+        else:
+            idx=self.reference_step.value()-1
+            reference=absolute[idx] if idx<len(absolute) else None
+        if reference is None:
+            return [None]*len(records),None
         relative = [(v - reference) * factor if v is not None else None for v in absolute]
         return relative, reference
 
@@ -635,7 +590,7 @@ class ReactionProfileDialog(QDialog):
             if record.ts:
                 is_ts = True
             else:
-                is_ts = record.n_imag == 1
+                is_ts = False  # require explicit assignment
             points.append({
                 "label": record.label,
                 "value": value,
@@ -659,21 +614,18 @@ class ReactionProfileDialog(QDialog):
                                 display(Message("无法导出图形。", "Could not export the figure.")))
 
     def export_csv(self):
-        kind = self.kind_combo.currentData()
-        factor = dict(ENERGY_UNITS)[self.unit_combo.currentText()]
         relative, reference = self._relative_values()
-        headers = self.headers[:7] + [
-            Message("相对能量 / %s" % self.unit_combo.currentText(),
-                    "Relative energy / %s" % self.unit_combo.currentText()),
-            Message("G 校正(1M) / Eh", "G corr (1M) / Eh"),
-        ]
-        self.table.setColumnCount(len(headers))
-        bind_text(self.table, "setHorizontalHeaderLabels", headers)
-        for i, record in enumerate(self.records):
-            corr = standard_state_correction("1atm_to_1M")
-            g = _fmt((record.g_thermal + corr) if record.g_thermal is not None else None, 6)
-            self.table.setItem(i, len(headers) - 1, QTableWidgetItem(g))
-        _export_table_csv(self.table, headers, self, "reaction-profile.csv")
+        path,_=QFileDialog.getSaveFileName(self,"ChemView","reaction-profile.csv","CSV (*.csv)")
+        if not path:return
+        import io
+        from chemview_session import write_bytes
+        output=io.StringIO(newline="")
+        writer=csv.writer(output)
+        kind=self.kind_combo.currentData()
+        writer.writerow(["Label","Source","Route","TS","Usable",kind+" / Eh","Reference / Eh","Relative / "+self.unit_combo.currentText()])
+        for r,value in zip(self.records,relative):
+            writer.writerow([r.label,r.path,r.method,r.ts,r.usable,r.energy_by_kind(kind),reference,value])
+        write_bytes(path,output.getvalue().encode("utf-8-sig"))
 
 
 # --------------------------------------------------------------------------
@@ -709,6 +661,12 @@ class ThermoSummaryDialog(QDialog):
         controls.addWidget(self.corr_1m)
         self.corr_qrrho = text_widget(QCheckBox, Message("qRRHO 熵修正", "qRRHO entropy correction"))
         self.corr_qrrho.toggled.connect(self._on_options)
+        self.vary = text_widget(QCheckBox,Message("恒压 RRHO 变温估算","Isobaric RRHO estimate"))
+        self.vary.toggled.connect(self.rebuild)
+        controls.addWidget(self.vary)
+        hint = text_widget(QLabel, Message("原始 H、G 保持不变。变温仅对资料齐全的 Gaussian 频率任务作恒压估算。qRRHO 仅修正正频熵，阈值 100 cm⁻¹。缺数据或末段异常时校正列留空。","Raw H and G remain unchanged. Temperature estimates assume constant pressure and complete Gaussian frequencies. qRRHO uses positive modes only, 100 cm⁻¹. Missing or failed inputs give blank corrections."))
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
         controls.addWidget(self.corr_qrrho)
         controls.addStretch(1)
         self.table = _make_table()
@@ -730,7 +688,9 @@ class ThermoSummaryDialog(QDialog):
             Message("ZPE / Eh", "ZPE / Eh"), Message("E(ZPE) / Eh", "E(ZPE) / Eh"),
             Message("H / Eh", "H / Eh"), Message("G / Eh", "G / Eh"),
             Message("G(校正) / Eh", "G (corr.) / Eh"),
-            Message("虚频", "Imag. freq"), Message("收敛", "Converged"),
+            Message("虚频", "Imag. freq"), Message("正常终止", "Normal exit"),
+            Message("原温度 / K","Source T / K"), "T / K", "H(T) / Eh", "G(T) RRHO / Eh",
+            "ΔG qRRHO / Eh", "ΔG 1 M / Eh",
         ]
         if paths:
             self.load_paths(paths)
@@ -757,34 +717,50 @@ class ThermoSummaryDialog(QDialog):
         self.apply_qrrho = self.corr_qrrho.isChecked()
         self.rebuild()
 
-    def _corrected_g(self, record):
-        g = record.g_thermal
-        if g is None:
-            return None
-        result = g
-        if self.apply_1m:
-            result += standard_state_correction("1atm_to_1M")
-        if self.apply_qrrho:
-            result += qrrho_entropy_correction(record.freqs, self.temperature)
-        return result
+    def _values(self,record):
+        from chemview_audit import rrho_at
+        blank=(None,)*5
+        if not record.usable or record.g_thermal is None:return blank
+        h=record.thermo.get("H_thermal")
+        g=record.g_thermal
+        if self.vary.isChecked():
+            pair=rrho_at(record,self.temperature)
+            if not pair:return blank
+            h,g=pair
+        elif (self.apply_1m or self.apply_qrrho) and (record.temperature is None or abs(record.temperature-self.temperature)>.02):
+            return blank
+        if self.apply_qrrho and not any(v>0 for v in record.freqs):return blank
+        if self.apply_1m and (record.pressure is None or abs(record.pressure-1)>.001):return blank
+        std=standard_state_correction(temperature=self.temperature) if self.apply_1m else 0.
+        entropy=qrrho_entropy_correction(record.freqs,self.temperature) if self.apply_qrrho else 0.
+        return g+std+entropy,h,g,entropy,std
+
+    def _corrected_g(self,record):
+        return self._values(record)[0]
 
     def rebuild(self):
         self.table.setColumnCount(len(self.headers))
         bind_text(self.table, "setHorizontalHeaderLabels", self.headers)
         self.table.setRowCount(len(self.records))
         for i, record in enumerate(self.records):
+            value,h,g,entropy,std=self._values(record)
             values = [
                 record.name, record.method,
                 _fmt(record.thermo.get("ZPE"), 6),
                 _fmt(record.thermo.get("E_ZPE"), 6),
                 _fmt(record.thermo.get("H_thermal"), 6),
                 _fmt(record.g_thermal, 6),
-                _fmt(self._corrected_g(record), 6),
+                _fmt(value, 8),
                 str(record.n_imag) if record.freqs else "—",
                 {True: "YES", False: "NO", None: "—"}[record.converged],
+                _fmt(record.temperature,3),_fmt(self.temperature if self.vary.isChecked() else record.temperature,3),
+                _fmt(h,8),_fmt(g,8),_fmt(entropy,9),_fmt(std,9),
             ]
             for j, value in enumerate(values):
-                self.table.setItem(i, j, QTableWidgetItem(str(value)))
+                item = QTableWidgetItem(str(value))
+                if j == 7 and record.freq_line:
+                    item.setToolTip(display(Message("频率原文第 %d 行", "Frequencies at line %d") % record.freq_line))
+                self.table.setItem(i, j, item)
 
     def export_csv(self):
         _export_table_csv(self.table, self.headers, self, "thermochemistry.csv")
@@ -796,12 +772,11 @@ class ThermoSummaryDialog(QDialog):
 
 def _center_of_mass(atoms):
     """atoms: [[symbol, x, y, z], ...] -> centroid (mass-weighted)."""
-    masses = {"H": 1.0, "C": 12.0, "N": 14.0, "O": 16.0, "F": 19.0,
-              "P": 31.0, "S": 32.0, "Cl": 35.5, "Br": 80.0, "I": 127.0}
+    import gemmi
     total = 0.0
     acc = np.zeros(3)
     for atom in atoms:
-        mass = masses.get(str(atom[0]).capitalize(), 12.0)
+        mass = gemmi.Element(str(atom[0]).capitalize()).weight
         acc += mass * np.asarray(atom[1:4], dtype=float)
         total += mass
     return acc / total if total else np.zeros(3)
@@ -810,7 +785,7 @@ def _center_of_mass(atoms):
 def atoms_to_xyz(atoms, comment="Edited structure"):
     lines = [str(len(atoms)), comment]
     for atom in atoms:
-        lines.append(f"{atom[0]:<3s} {atom[1]:>14.8f} {atom[2]:>14.8f} {atom[3]:>14.8f}")
+        lines.append(" ".join([str(atom[0]), *(repr(float(x)) for x in atom[1:4])]))
     return "\n".join(lines) + "\n"
 
 
@@ -1192,7 +1167,16 @@ class StructureEditorDialog(QDialog):
         super().__init__(parent)
         bind_text(self, "setWindowTitle", Message("3D 结构编辑器", "3D Structure Editor"))
         self.resize(860, 680)
-        self.atoms = [[str(a[0]), float(a[1]), float(a[2]), float(a[3])] for a in (atoms or [])]
+        import chemview_app as cv
+        from PySide6.QtCore import QTimer
+        from chemview_tasks import button
+        self.resize(1030,700)
+        self.main=parent
+        self.atoms=[[cv.Z_SYMBOL.get(a[0],str(a[0])),*map(float,a[1:4])] for a in (atoms or [])]
+        self.history=[]
+        self.delay=QTimer(self)
+        self.delay.setSingleShot(True)
+        self.delay.timeout.connect(self.preview_changes)
         self.make_bonds = make_bonds or guess_bonds
 
         layout = QVBoxLayout(self)
@@ -1203,17 +1187,28 @@ class StructureEditorDialog(QDialog):
         self.table = _make_table()
         self.headers = [Message("元素", "Element"), Message("X", "X"), Message("Y", "Y"), Message("Z", "Z")]
         self.table.setColumnCount(4)
-        bind_text(self.table, "setHorizontalHeaderLabels", self.headers)
-        layout.addWidget(self.table, 1)
+        self.table.setEditTriggers(QAbstractItemView.DoubleClicked|QAbstractItemView.EditKeyPressed)
+        self.table.verticalHeader().show()
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        self.table.itemChanged.connect(lambda *_:self.delay.start(230))
+        bind_text(self.table,"setHorizontalHeaderLabels",self.headers)
+        split=QSplitter()
+        split.addWidget(self.table)
+        self.preview=cv.MolView()
+        split.addWidget(self.preview)
+        split.setSizes([465,545])
+        layout.addWidget(split,1)
+        self.preview.selectionChanged.connect(self.from_view)
+        self.table.itemSelectionChanged.connect(self.from_grid)
 
         add_row = QHBoxLayout()
         self.symbol_combo = QComboBox()
-        for el in VALID_ELEMENTS:
+        for el in [cv.Z_SYMBOL[z] for z in sorted(cv.Z_SYMBOL) if z>0]:
             add_item(self.symbol_combo, el)
         add_row.addWidget(self.symbol_combo)
-        self.x_spin = QDoubleSpinBox(); self.x_spin.setRange(-1000, 1000); self.x_spin.setDecimals(4)
-        self.y_spin = QDoubleSpinBox(); self.y_spin.setRange(-1000, 1000); self.y_spin.setDecimals(4)
-        self.z_spin = QDoubleSpinBox(); self.z_spin.setRange(-1000, 1000); self.z_spin.setDecimals(4)
+        self.x_spin = QDoubleSpinBox(); self.x_spin.setRange(-1000, 1000); self.x_spin.setDecimals(8)
+        self.y_spin = QDoubleSpinBox(); self.y_spin.setRange(-1000, 1000); self.y_spin.setDecimals(8)
+        self.z_spin = QDoubleSpinBox(); self.z_spin.setRange(-1000, 1000); self.z_spin.setDecimals(8)
         for spin, label in ((self.x_spin, "X"), (self.y_spin, "Y"), (self.z_spin, "Z")):
             add_row.addWidget(text_widget(QLabel, label)); add_row.addWidget(spin)
         add_btn = text_widget(QPushButton, Message("添加原子", "Add Atom"))
@@ -1234,6 +1229,9 @@ class StructureEditorDialog(QDialog):
         bond_btn = text_widget(QPushButton, Message("推断成键", "Infer Bonds"))
         bond_btn.clicked.connect(self.show_bonds)
         ops.addWidget(bond_btn)
+        button(ops,"移动所选…","Move selection…",self.shift)
+        button(ops,"并入 XYZ…","Merge XYZ…",self.merge)
+        button(ops,"撤销","Undo",self.undo)
         layout.addLayout(ops)
 
         self.bond_label = text_widget(QLabel, "")
@@ -1244,6 +1242,7 @@ class StructureEditorDialog(QDialog):
         save_btn = text_widget(QPushButton, Message("保存 XYZ…", "Save XYZ…"))
         save_btn.clicked.connect(self.save_xyz)
         footer.addWidget(save_btn)
+        button(footer,"作为初猜打开","Open as guess",self.open_guess,True)
         footer.addStretch(1)
         close_btn = text_widget(QPushButton, Message("关闭", "Close"))
         close_btn.clicked.connect(self.close)
@@ -1251,59 +1250,137 @@ class StructureEditorDialog(QDialog):
         layout.addLayout(footer)
         self.rebuild()
 
-    def rebuild(self):
+    def rebuild(self,remember=True):
+        self.delay.stop()
+        self.table.blockSignals(True)
         self.table.setRowCount(len(self.atoms))
-        for i, atom in enumerate(self.atoms):
-            for j, value in enumerate(atom):
-                self.table.setItem(i, j, QTableWidgetItem(str(value)))
+        for i,atom in enumerate(self.atoms):
+            for j,value in enumerate(atom):
+                self.table.setItem(i,j,QTableWidgetItem(str(value)))
+        self.table.blockSignals(False)
+        self.preview_changes(remember)
 
     def sync_from_table(self):
-        atoms = []
-        for row in range(self.table.rowCount()):
+        import chemview_app as cv
+        atoms=[]
+        for i in range(self.table.rowCount()):
             try:
-                atoms.append([self.table.item(row, 0).text(),
-                              float(self.table.item(row, 1).text()),
-                              float(self.table.item(row, 2).text()),
-                              float(self.table.item(row, 3).text())])
-            except (AttributeError, ValueError):
-                continue
-        self.atoms = atoms
+                symbol=self.table.item(i,0).text().strip().capitalize()
+                xyz=[float(self.table.item(i,j).text()) for j in range(1,4)]
+                if not cv.z_from_symbol(symbol) or not all(math.isfinite(x) for x in xyz):raise ValueError()
+                atoms.append([symbol,*xyz])
+            except (AttributeError,ValueError):
+                self.bond_label.setText(f"⚠  #{i+1}  ·  "+display(Message("请检查元素和坐标。","Check element and coordinates.")))
+                return False
+        self.atoms=atoms
+        return True
+
+    def preview_changes(self,remember=True):
+        import chemview_app as cv
+        if not self.sync_from_table():return
+        if remember and (not self.history or self.history[-1]!=self.atoms):
+            self.history=(self.history+[self.atoms])[-30:]
+        items=[[cv.z_from_symbol(a[0]),*a[1:]] for a in self.atoms]
+        old=self.preview.camera_pose() if self.preview.current() else None
+        bonds=cv.make_bonds(items)
+        self.preview.set_data({"frames":[dict(label="Draft",atoms=items,bonds=bonds,energy=None)]} if items else {})
+        if old:self.preview.apply_camera(old)
+        self.bond_label.setText(display(Message("原子 %d · 推断键 %d · 未优化","Atoms %d · Inferred bonds %d · Unoptimized")%(len(items),len(bonds))))
+        self.from_grid()
+
+    def from_grid(self):
+        self.preview.selected=sorted({i.row() for i in self.table.selectedIndexes()})
+        self.preview.update()
+
+    def from_view(self,ids):
+        from PySide6.QtCore import QItemSelectionModel
+        self.table.blockSignals(True)
+        self.table.clearSelection()
+        for i in ids:
+            self.table.selectionModel().select(self.table.model().index(i,0),QItemSelectionModel.Select|QItemSelectionModel.Rows)
+        self.table.blockSignals(False)
+    def undo(self):
+        if len(self.history)>1:self.history.pop()
+        if self.history:
+            self.atoms=self.history[-1]
+            self.rebuild(False)
+
+    def offset(self):
+        from PySide6.QtWidgets import QInputDialog
+        value,ok=QInputDialog.getText(self,"XYZ / Å","ΔX, ΔY, ΔZ / Å",text="0, 0, 0")
+        if ok:
+            shift=list(map(float,value.replace(","," ").split()))
+            if len(shift)!=3 or not all(map(math.isfinite,shift)):raise ValueError("ΔX, ΔY, ΔZ")
+            return shift
+
+    def shift(self):
+        if not self.sync_from_table():return
+        idx=set(self.preview.selected)
+        if not idx:raise ValueError(display(Message("请先选择要移动的原子。","Select atoms to move first.")))
+        delta=self.offset()
+        if delta is not None:
+            self.atoms=[x if i in idx else self.atoms[i] for i,x in enumerate(translate_atoms(self.atoms,delta))]
+            self.rebuild()
+
+    def merge(self):
+        if not self.sync_from_table():return
+        import chemview_app as cv
+        p=QFileDialog.getOpenFileName(self,"ChemView","","XYZ (*.xyz)")[0]
+        if not p:return
+        atoms=cv.parse_xyz(Path(p).read_text(encoding="utf-8-sig"),p)["frames"][0]["atoms"]
+        delta=self.offset()
+        if delta is not None:
+            self.atoms=merge_fragments(self.atoms,[[cv.Z_SYMBOL[a[0]],*a[1:]] for a in atoms],delta)
+            self.rebuild()
+
+    def open_guess(self):
+        import chemview_app as cv
+        if not self.sync_from_table() or not self.atoms:return
+        text=atoms_to_xyz(self.atoms,"ChemView draft - not optimized")
+        data=cv.parse_xyz(text,"draft.xyz")
+        data.update(charge=None,mult=None)
+        self.main.open_document(data,text)
+        self.accept()
 
     def add_atom_row(self):
-        self.sync_from_table()
+        if not self.sync_from_table():return
         self.atoms = add_atom(self.atoms, self.symbol_combo.currentText(),
                               (self.x_spin.value(), self.y_spin.value(), self.z_spin.value()))
         self.rebuild()
 
     def delete_selected(self):
-        self.sync_from_table()
+        if not self.sync_from_table():return
         rows = sorted({item.row() for item in self.table.selectedItems()}, reverse=True)
         if rows:
             self.atoms = delete_atoms(self.atoms, rows)
             self.rebuild()
 
     def rotate(self, axis, degrees):
-        self.sync_from_table()
+        if not self.sync_from_table():return
+        if not self.atoms:return
         self.atoms = rotate_atoms(self.atoms, axis, degrees)
         self.rebuild()
 
     def center(self):
-        self.sync_from_table()
+        if not self.sync_from_table():return
         centroid = _center_of_mass(self.atoms)
         self.atoms = translate_atoms(self.atoms, -centroid)
         self.rebuild()
 
     def show_bonds(self):
-        self.sync_from_table()
-        bonds = self.make_bonds([[a[0], a[1], a[2], a[3]] for a in self.atoms])
+        if not self.sync_from_table():return
+        import chemview_app as cv
+        bonds=cv.make_bonds([[cv.z_from_symbol(a[0]),*a[1:]] for a in self.atoms])
         text = Message("推断出 %d 个键。" % len(bonds), "Inferred %d bonds." % len(bonds))
         bind_text(self.bond_label, "setText", text)
 
     def save_xyz(self):
-        self.sync_from_table()
+        if not self.sync_from_table():return
         path, _ = QFileDialog.getSaveFileName(self, display(Message("保存结构 XYZ")), "structure.xyz", "XYZ (*.xyz)")
         if path:
-            Path(path).write_text(atoms_to_xyz(self.atoms, "Edited in ChemView"), encoding="utf-8")
+            from chemview_session import write_bytes
+            from chemview_tasks import guarded
+            guarded(self,lambda:write_bytes(path,atoms_to_xyz(self.atoms,"Unoptimized ChemView draft").encode()))
 
 
 # --------------------------------------------------------------------------
@@ -1313,51 +1390,7 @@ class StructureEditorDialog(QDialog):
 WORKSPACE_SUFFIX = ".cvworkspace"
 
 
-def collect_workspace(main):
-    """Serialise the current session into a plain dict."""
-    import json
-    paths = []
-    for doc in main.documents():
-        path = getattr(doc, "path", None)
-        if path:
-            paths.append(str(path))
-    camera = None
-    try:
-        camera = main.view.camera_state()
-    except Exception:
-        camera = None
-    return {
-        "format": 1,
-        "documents": paths,
-        "active": str(main.path) if getattr(main, "path", None) else None,
-        "frame_index": getattr(main.view, "idx", 0),
-        "camera": camera,
-        "molecule_style": getattr(main.view, "molecule_style", None),
-    }
-
-
-def apply_workspace(main, state):
-    """Restore documents and view state from a workspace dict."""
-    paths = state.get("documents", [])
-    if paths:
-        main.open_paths(paths)
-    active = state.get("active")
-    if active:
-        index = main.find_document(active)
-        if index >= 0:
-            main.document_tabs.setCurrentIndex(index)
-    frame = state.get("frame_index")
-    if isinstance(frame, int) and 0 <= frame < len(main.view.frames):
-        main.view.set_index(frame)
-    style = state.get("molecule_style")
-    if style and hasattr(main.view, "set_molecule_style"):
-        main.view.set_molecule_style(style)
-    camera = state.get("camera")
-    if camera and hasattr(main.view, "restore_camera_state"):
-        try:
-            main.view.restore_camera_state(camera)
-        except Exception:
-            pass
+from chemview_session import collect_workspace, apply_workspace
 
 
 class WorkspaceDialog(QDialog):
@@ -1370,8 +1403,8 @@ class WorkspaceDialog(QDialog):
         self.main = main
         layout = QVBoxLayout(self)
         layout.addWidget(text_widget(QLabel, Message(
-            "保存当前所有打开的文件与视图状态，之后可一键恢复。",
-            "Save all currently open files and the view state, then restore them in one step.")))
+            "保存磁盘文件的路径、步骤和视角。未保存文本或临时结构请先另存，等值面可另存为独立视图。",
+            "Store paths, steps and cameras. Save unsaved text and temporary structures first. Save surfaces as individual views.")))
         self.status = text_widget(QLabel, "")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
@@ -1401,7 +1434,12 @@ class WorkspaceDialog(QDialog):
         if not path:
             return
         state = collect_workspace(self.main)
-        Path(path).write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+        from chemview_session import write_bytes
+        try:
+            write_bytes(path,json.dumps(state,indent=2,ensure_ascii=False).encode("utf8"))
+        except Exception as exc:
+            QMessageBox.warning(self,self.windowTitle(),str(exc))
+            return
         bind_text(self.status, "setText", Message("已保存工作区。", "Workspace saved."))
 
     def load(self):
@@ -1417,8 +1455,7 @@ class WorkspaceDialog(QDialog):
         except Exception as exc:
             QMessageBox.warning(self, self.windowTitle(), error_text(exc))
             return
-        self.refresh_status()
-        bind_text(self.status, "setText", Message("已恢复工作区。", "Workspace restored."))
+        self.accept()
 
 
 class ScriptConsoleDialog(QDialog):

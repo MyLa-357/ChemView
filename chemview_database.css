@@ -1,0 +1,133 @@
+/* Embedded pages only. Keep the chemistry and coordinate indices intact. */
+:root {
+  --ui:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  --ink:#202938;--text:#202938;--mut:#546277;--acc:#0067b8;--accent:#0067b8;
+  --border:#dfe4ec;--line:#dfe4ec;--soft:#e5f1ff;--wash:#e5f1ff;--light:#f5f8fc;
+  --shadow:0 1px 2px #192f4e09;
+  font-size:16px;line-height:1.5;background:#f6f7fa;
+  scrollbar-width:thin;scrollbar-color:#b5bfce transparent;
+}
+html.research,html.ligands,html body,html button,html input,html select,html textarea,html dialog,
+html label,html .tr strong,html .pair strong,html table,html .card b,html .mrow,html .badge,html .tag {
+  font-family:var(--ui)!important;
+  letter-spacing:0;
+  font-variant-numeric:tabular-nums;
+}
+html body,html.embed body {background:#f6f7fa;color:var(--ink)}
+* {scrollbar-width:thin;scrollbar-color:#b6c2cd transparent}
+.research body>header, .research footer #legacy,.research footer>span, .research footer:not(:has(#oldNotes:not([hidden]))),
+.research #refs .head>button[data-page],.research #xyz .head>button[data-page] {display:none!important}
+.research main.wrap {max-width:none;margin:0 auto;padding:0 clamp(16px,1.9vw,34px) 20px}
+.research main.wrap:has(#v5:not([hidden])) {padding:0}
+.research #v5frame {height:100vh!important;min-height:0;background:#f6f7fa}
+html.ligands.embed body>.wrap {padding:0 clamp(16px,1.9vw,34px) 20px}
+html .head,html.embed .row.title{margin:0 0 17px;padding:22px 0 0;gap:12px;flex-wrap:wrap}
+html h1,html.embed .title h1 {font-size:27px;line-height:1.32;font-weight:600;letter-spacing:0;color:#182433}
+html h2, html .mcap h2, html .tools h2,html .side h2 {font-size:19px;font-weight:600;color:#182433}
+html h3 {font-size:16px;font-weight:600}
+html .head p,html .title p,html .muted,html .mut, html .sub,html .mnote,html .cite,html .desc,html .alLabel,
+html small,html #range,html #counter,html .mcap span,html .hint,html .facts, html .foot,html footer {font-size:14px;line-height:1.55}
+html .head p,html .title p {margin-top:5px}
+html .box,html .card,html .alIntro,html .alSteps,html dialog {
+  border:1px solid var(--border);border-radius:10px;background:#fff;box-shadow:var(--shadow)
+}
+html dialog {padding:23px;box-shadow:0 12px 48px #2737452b}
+html .filters,html .box.filters,html .alToolbar,html #picks3 {padding:16px 18px}
+html .box.filters,html .alToolbar {margin-block:0 15px}
+html .mline,html .picks,html .alToolbar,html #picks3,html .filters .grid {gap:13px}
+html #picks3 {background:white;border:1px solid var(--border);border-radius:10px;margin-bottom:15px}
+html .duo, html .split, html .pgrid,html .alWelcome,html .alAnalysis,html .explain,html.ligands main {gap:15px;margin-top:15px}
+html .filters label,html label,html .mline label,html .picks label,html .alToolbar label,html #picks3 label,
+html .box.filters .grid label {font-size:14px;font-weight:500;color:#46546a}
+html input:not([type=checkbox]):not([type=file]), html select, html textarea, html .filters .grid input, html .filters .grid select {
+  color:var(--ink);font-weight:400;font-size:15px;border:1px solid #cfd6df;border-bottom-color:#929eac;
+  background-color:white;border-radius:6px;min-height:37px;height:38px;padding-block:5px;max-width:100%;
+}
+html textarea {height:auto;min-height:200px}
+html input::placeholder,html textarea::placeholder{color:#64738a}
+html #library .filters .field {
+  border:1px solid #cfd6df;border-bottom-color:#929eac;border-radius:6px;
+  height:38px;padding:0 10px;gap:8px;background:white;
+}
+html #library .filters .field:focus-within {border-bottom:2px solid var(--acc)}
+html #library .field input#query {min-width:0;min-height:0;height:34px;padding:0;border:0;background:transparent;box-shadow:none}
+html input[type=checkbox]{accent-color:var(--acc);width:17px;height:17px}
+html input:focus,html select:focus,html textarea:focus {outline:none!important;border-bottom-color:var(--acc)!important;box-shadow:inset 0 -1px var(--acc)}
+html button:focus-visible,html a:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+html .action,html .primary,html .switch,html.ligands button:not(.card),html #picks3 button,html .alToolbar>.primary {
+  font-size:15px; font-weight:500; padding:6px 14px; min-height:36px; height:auto;
+  border-radius:6px;box-shadow:var(--shadow);border-color:#d3dae4;border-bottom-color:#bec9d4
+}
+html .primary,html.ligands button.main {border-color:var(--acc);background:var(--acc);color:white}
+html .primary:hover:enabled,html.ligands button.main:hover {background:#075c9e;color:white}
+html .action:hover:enabled,html .switch:hover,html #starred.on,html .action.saved,html.ligands button:not(.main):not(.card):hover {
+  background:var(--soft);border-color:#b5d6f7;color:#00569c
+}
+html .mflags,html .chips,html .quick {gap:8px;margin-top:14px;flex-wrap:wrap}
+html .mflags button:not(.link),html #kinds button,html.ligands .quick button:not(.card),
+html #alMetal button {border-radius:6px;padding:6px 12px;font-size:14px;font-weight:500;min-height:33px}
+html .mflags button:not(.link),html #kinds button,html #alMetal button {background:#f0f3f7;color:#37465a}
+html .mflags button.hot:not(.link), html #alMetal button[aria-pressed=true],
+html .mflags button:not(.link):hover,html #kinds button.on,html #kinds button[aria-pressed=true] {background:var(--soft);color:#005a9e;box-shadow:inset 0 0 0 1px #9ec9f4}
+html .mflags .link,html .link,html .check,html .tr .alias,html .alTable td,html #plist button {font-size:15px}
+html .mcap,html .line,html .tools,html .foot {padding:13px 17px;flex-wrap:wrap}
+html .mrow, html .tr {font-size:15px;padding-inline:16px;min-height:49px}
+html .mrow.col,html .th,html.ligands .tbl th,html .alTable th,html th {background:#f1f4f9;color:#4c5c70;font-weight:600;font-size:14px;min-height:38px}
+html .mrow b,html .tr strong, html .tbl td b {font-size:17px;font-weight:600}
+html .tag,html .badge,html .alPill,html .tbl .tag {font-size:13px;padding:3px 7px;font-weight:500}
+html #mlist,html .ptable #plist {max-height:clamp(320px,57vh,760px)}
+html #mlist .mrow:hover,html #plist button:hover,html .tr:not(.th):hover,html .tbl tbody tr:hover {background:#f2f6fb}
+html #mlist .mrow[aria-pressed=true],html #plist button[aria-pressed=true],html .tr.selected,html .tbl tr.sel,
+html .tbl tr.sel:hover {color:#0e4370;background:#e2efff;box-shadow:inset 3px 0 #0067b8}
+html .tbl tr.sel b,html .tr.selected strong {color:#045998}
+html #mcard,html #pdata,html #detail,html .pad,html .side {padding:18px}
+html #mcard p,html #pdata p,html .explain p,html .guide p,html .alIntro p,html .alSteps p,
+html #detail p,html .warning,html .verdict,html #references,html .side p {font-size:15px;line-height:1.62}
+html .mini,html .stage,html .sketch {background:linear-gradient(135deg,#fcfdff,#f1f6fb);border-color:#e0e8f1}
+html #pnp .stage{height:clamp(320px,49vh,580px)}
+html #match .stage{height:clamp(185px,26vh,300px)}
+html #pdata p.sub,html #mcard p.sub,html #plist small,html #pinfo,html #ptitle .muted,html #pdata .facts,html .alFoot {font-size:14px}
+html #pdata h3,html #mcard h3 {color:#175f97}
+html #learn:has(#alWelcome:not([hidden])) #alImport {display:none}
+html .vbar button {font-size:14px;min-height:33px;background:#fff;border:1px solid var(--border)}
+html .vbar button:hover {background:#edf5ff}
+html .alToolbar,html .alWelcome,html #references {font-size:15px}
+html .alHeader,html .exports,html .row {flex-wrap:wrap}
+html #starred {margin-left:0}
+html.ligands .stats {gap:10px;margin:0 0 14px}
+html.ligands .card {padding:12px 15px;white-space:normal;font-size:15px}
+html.ligands .card b {font-size:25px;font-weight:600;line-height:1.3}
+html.ligands .card span,html.ligands .tbl small {font-size:14px}
+html.ligands .card:hover {background:#f5f9ff;border-color:#c7d9eb}
+html.ligands .card.active,html.ligands .card[aria-pressed=true],html.ligands .card.on {background:#e4f1ff;color:#075c9e;border-color:#7cb9ed;box-shadow:inset 0 -3px #0067b8}
+html.ligands .tbl td {font-size:15px;padding:10px 8px}
+html.ligands .quick button,html.ligands .tools button, html.ligands .foot button {font-size:14px;padding:5px 10px}
+html.ligands .side,html.ligands .tbl {font-size:15px}
+html.ligands .side {top:12px}
+html.ligands .scroll{max-height:62vh;overflow:auto}
+html.ligands .tbl th {position:sticky;top:0;z-index:1}
+html.ligands .row.title {gap:9px}
+html.ligands .row.title>div {flex:1 1 300px}
+html.ligands .row.title button.push {margin-left:0}
+html.ligands .row.title button {padding-inline:11px}
+@media(max-width:1160px) {
+  html.ligands .row.title button {padding-inline:8px}
+  html.ligands .row.title p {text-wrap:balance}
+  html .mrow,html .tr {padding-inline:11px}
+  html .filters,html .box.filters {padding:14px}
+  html.ligands .card{padding:10px}
+  html #picks3 {gap:10px}
+  html .mflags {gap:6px}
+}
+@media(max-width:975px) {
+  html .duo,html .pgrid,html .split,html .alWelcome,html.ligands main {grid-template-columns:1fr}
+  html .mline,html #picks3 {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html .mrow,html .tr{grid-auto-flow:row}
+  html .head,html.ligands.embed .row.title {padding-top:16px;gap:10px}
+  html .head p {max-width:100%}
+  html .alToolbar {grid-template-columns:repeat(2,minmax(0,1fr))}
+  html .exports {gap:8px}
+}
+@media(max-width:874px) {
+  html.ligands .row.title>div {flex-basis:100%}
+}

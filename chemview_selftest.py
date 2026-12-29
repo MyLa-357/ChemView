@@ -1,0 +1,102 @@
+"""Run via ChemView.exe --self-test. Read only bundled fixtures, never execute chemistry engines."""
+from pathlib import Path
+import tempfile,sys,traceback,json,os
+from time import strftime
+
+def run():
+    dst=Path(tempfile.gettempdir())/("ChemView-2.0.0-check-"+strftime("%Y%m%d-%H%M%S")+"-"+str(os.getpid())+".json")
+    report={"version":"2.0.0","checks":[],"passed":False}
+    def check(label,fact):
+        if not fact:raise RuntimeError(label)
+        report["checks"].append(label)
+    try:
+        import chemview_app as cv
+        from PySide6.QtCore import QSettings,Qt,QSize
+        from PySide6.QtWidgets import QApplication
+        from PIL import Image
+        import chemview_interact as interact
+        from chemview_research import parse_job,qrrho_entropy_correction,standard_state_correction,HARTREE2KCAL
+        from chemview_batch import Manager
+        from chemview_publication import raster,picture
+        from chemview_ligands import open_catalog
+        QApplication.setAttribute(Qt.AA_ShareOpenGLContexts,True)
+        app=QApplication([])
+        app.setApplicationName("ChemView diagnostics")
+        app.setApplicationVersion("2.0.0")
+        cv.ce.load_bundled_chinese_font()
+        cv.set_language(app,"en")
+        cv.ce.set_ui_font(cv.ce.default_ui_font_family(),cv.ce.DEFAULT_UI_FONT_SIZE)
+        settings=QSettings("ChemView","ChemView")
+        cv.apply_theme(app,cv.ThemePreferences.load(settings))
+        win=cv.MainWindow()
+        win.setAttribute(Qt.WA_DontShowOnScreen,True)
+        win.show()
+        app.processEvents()
+        check("Qt UI", win.wordmark.text()=="ChemView" and "2.0.0" not in win.windowTitle()
+              and "Calculations" in win.calculations_action.text() and win.rare_btn.menu() is None)
+        from chemview_database_ui import NAV
+        check("Database navigation", {key for key, *_ in NAV} ==
+              {"match","pnp","library","v5","catalog","learn","xyz","refs"}
+              and all(Path(__file__).with_name(asset).is_file()
+                      for asset in ("chemview_database.css", "chemview_database.qss")))
+        root = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).resolve().parent
+        base = root / 'model'
+        from PySide6 import QtOpenGL, QtOpenGLWidgets
+        if not cv.RareEarthDialog.has_web_library():
+            win.rare_btn.click()
+            app.processEvents()
+            library = win.rare_earth_dialog
+            check("Public ligand browser", library.catalog is not None and len(library.catalog.records) >= 2086)
+            library.hide()
+        p=base/'spectra/NH3BF3_freq.out'
+        text=p.read_text(encoding="utf-8",errors="replace")
+        d=cv.parse_content(text,p.name)
+        check("Gaussian frequencies",len(d["freqRows"])==18)
+        # Reuse the fixture's geometry and SCF for a follow-up property job.
+        freq_job=text[text.rindex("Link1:"):]
+        geometry=freq_job[freq_job.index("Charge ="):freq_job.index("Harmonic frequencies")]
+        tail="\n Entering Link 1 = l1.exe\n #p stable pop=nbo\n -----\n"+geometry
+        linked=text+tail+" Normal termination of Gaussian\n"
+        multi=cv.parse_content(linked,p.name)
+        batch=parse_job(p,linked)
+        check("Gaussian Freq before Stable/NBO",
+              multi["freqRows"]==d["freqRows"] and multi["freqFrame"]==d["defaultFrame"]
+              and multi["freqFrame"]!=multi["defaultFrame"] and multi["freqThermo"]==d["thermo"]
+              and not multi["thermo"] and batch.freqs==d["freqs"] and not batch.thermo
+              and batch.freq_line==d["freqRows"][0]["line"]<batch.segment_line<batch.energy_line)
+        check("Separate Gaussian mode tables",
+              cv.parse_content(linked+freq_job,p.name)["freqs"]==d["freqs"])
+        failed=parse_job(p,text+tail+" Error termination\n")
+        check("No inherited batch modes on failure",not failed.usable and not failed.freqs)
+        r=parse_job(p)
+        check("Last segment",r.usable and not parse_job("interrupted.log",p.read_text(errors="replace")+"\n--Link1--\nError termination\n").usable)
+        check("Corrections",abs(standard_state_correction()*HARTREE2KCAL-1.894)<.003 and qrrho_entropy_correction([10])==qrrho_entropy_correction([-10,10])>0)
+        win.open_document(d,"",path=str(p))
+        app.processEvents()
+        interact.best_view(win.view)
+        im=raster(picture(win.view,480,320),480,320,QSize(720,480))
+        check("Rendering",not im.isNull())
+        mgr=Manager(win)
+        mgr.refresh()
+        check("Manager",mgr.table.columnCount()>15)
+        p=base/'NICS_scan/C16_NICS_2D.out'
+        f=cv.parse_content(p.read_text(errors='replace'),p.name)['frames'][0]
+        check("NICS",len(f["atoms"])==16 and len(f["bonds"])==16 and len(f["probes"])==10000)
+        p=base/"coal.pdb"
+        check("PDB",len(cv.parse_content(p.read_text(errors="replace"),p.name)["frames"][0]["atoms"])==2113)
+        db=open_catalog()
+        try:check("tmcinvdes",db.execute("SELECT count(*) FROM ligands").fetchone()[0]>0)
+        finally:db.close()
+        Image.init()
+        check("Image codecs",all(fmt in Image.SAVE for fmt in ("TIFF","GIF")))
+        guide=win.manual_file().read_text(encoding="utf-8") if win.manual_file() else ""
+        check("Guide", all(tag in guide for tag in ('id="database"', 'id="catalog"', 'id="logs"', 'id="fig"'))
+              and "文档结束" not in guide)
+        report["passed"]=True
+        win.hide()
+    except Exception:
+        report["error"]=traceback.format_exc()
+    result=json.dumps(report,ensure_ascii=False,indent=2)
+    with dst.open("x",encoding="utf8") as f:f.write(result)
+    if sys.stdout:print(result)
+    return int(not report["passed"])

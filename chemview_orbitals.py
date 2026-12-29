@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 import chemview_extras as ce
+from chemview_orbital_surface import OrbitalColorButton
 from chemview_i18n import Message, add_item, bind_text, display, error_text, text_widget
 from chemview_multiwfn import external_dll_search, multiwfn_environment
 from chemview_results import fchk_records
@@ -98,6 +99,9 @@ class OrbitalDialog(QDialog):
             add_item(self.resolution, title, quality)
         self.resolution.setCurrentIndex(1)
         form.addRow(text_widget(QLabel, Message("计算网格", "Grid")), self.resolution)
+        self.color_button = OrbitalColorButton(document.view.orbital_colors)
+        self.color_button.clicked.connect(self.color_button.edit)
+        form.addRow(text_widget(QLabel, Message("正 / 负相位", "Phase + / −")), self.color_button)
         layout.addLayout(form)
         self.status = QLabel()
         self.status.setWordWrap(True)
@@ -129,7 +133,7 @@ class OrbitalDialog(QDialog):
                 self.orbitals.setCurrentIndex(index)
 
     def set_busy(self, busy):
-        for widget in (self.spin, self.orbitals, self.resolution, self.start_button):
+        for widget in (self.spin, self.orbitals, self.resolution, self.color_button, self.start_button):
             widget.setEnabled(not busy)
 
     def start(self):
@@ -147,6 +151,8 @@ class OrbitalDialog(QDialog):
             (self.run / "commands.txt").write_text(commands, encoding="ascii")
             self.record = {**asdict(orbital), "label": orbital.label, "wavefunction": str(source),
                            "engine": str(self.executable), "grid_quality": quality,
+                           "colors": self.color_button.colors.phase_hex(),
+                           "orbital_colors": self.color_button.colors.to_record(),
                            "isovalue": .03, "cube": "orbital.cub", "phase": "positive and negative wavefunction values"}
             (self.run / "session.json").write_text(json.dumps(self.record, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError as exc:

@@ -207,7 +207,8 @@ def surface_image(out,name,cube,cfg,iso,esp=None,sampled=None):
     p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
     try:
         if esp is None:
-            paint_surface(p,mesh,rotation,center,scale,(unit/2,unit/2),unit,unit,OrbitalColors())
+            palette=OrbitalColors.for_job(cfg)
+            paint_surface(p,mesh,rotation,center,scale,(unit/2,unit/2),unit,unit,palette)
             view.draw_scene(p,unit,unit,background=None,show_info=False,show_selection=False,show_measurements=False)
         else:
             ids=faces @ rotation[:,2]>0
@@ -269,7 +270,9 @@ def surface_image(out,name,cube,cfg,iso,esp=None,sampled=None):
     params=dict(iso=iso,grid_xyz=cube["shape"],stride=stride,camera=rotation.tolist(),
                 projection="orthographic",pixels=[width,h+legend],dpi=600,orbital_id=cube["dataset_ids"],
                 colors={"negative":"#cd2c2d","positive":"#275dcd","range_kcal_mol":bound} if esp is not None
-                else {"negative":"#e8713c","positive":"#397cda"})
+                else palette.phase_hex())
+    if esp is None:
+        params["orbital_colors"]=palette.to_record()
     (out/(name+".json")).write_text(json.dumps(params,indent=2),encoding="utf-8")
     return f"{width} × {h+legend} px"
 
@@ -286,8 +289,11 @@ def write_vmd(folder,files,iso,cfg):
                 f'mol representation Isosurface {iso:g} 0 0 0 1 1','mol color Volume 1','mol addrep top',
                 f'mol scaleminmax top 1 {-limit:.9f} {limit:.9f}']
     else:
-        for value,color in [(iso,0),(-iso,3)]:
-            scene+=[f'mol representation Isosurface {value:.8g} 0 0 0 1 1',
+        palette=OrbitalColors.for_job(cfg).phase_hex()
+        for value,color,phase in [(iso,30,"positive"),(-iso,31,"negative")]:
+            rgb=" ".join(f"{v/255:.8f}" for v in QColor(palette[phase]).getRgb()[:3])
+            scene+=[f'color change rgb {color} {rgb}',
+                    f'mol representation Isosurface {value:.8g} 0 0 0 1 1',
                     f'mol color ColorID {color}','mol material Glossy','mol addrep top']
     scene+=['display resetview']
     if cfg.get("rotation"):

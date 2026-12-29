@@ -29,7 +29,7 @@ def capture(view, source, step=None):
     frame = view.current()
     rotation, zoom, pan_x, pan_y = view.camera_pose()
     signature = atom_signature(frame["atoms"])
-    fields = ("label", "atoms", "bonds", "energy", "cell", "atom_colors", "comparison",
+    fields = ("label", "atoms", "bonds", "probes", "source_indices", "energy", "cell", "atom_colors", "comparison",
               "crystal_sites", "space_group", "crystal_error", "contact_rules", "crystal_bounds")
     geometry = {key: frame[key] for key in fields if key in frame}
     geometry["label"] = display(geometry["label"])
@@ -65,6 +65,8 @@ def capture(view, source, step=None):
             settings["orbital_colors"] = view.orbital_colors.to_record()
         if view.esp_cube is not None:
             grids["esp"] = view.esp_cube
+    from chemview_interact import appearance
+    settings["appearance_v2"]=appearance(view)
     return settings, grids
 
 
@@ -150,6 +152,8 @@ def validate_settings(data, grids):
     require(data["version"] == 1 and valid_atoms(atoms) and bool(atoms) and isinstance(frame["label"], str))
     n = len(atoms)
     require(all(indices(bond, n) and len(bond) == 2 for bond in frame.get("bonds", ())))
+    if "probes" in frame:
+        require(isinstance(frame["probes"],list) and all(numbers(x,3) for x in frame["probes"]))
     if "bond_orders" in frame:
         pairs = {tuple(sorted(pair)) for pair in frame.get("bonds", ())}
         require(isinstance(frame["bond_orders"], list))
@@ -250,6 +254,9 @@ def read_view(path):
 
 def restore_view(view, data, grids, *, surface=None):
     frame = view.current()
+    if "appearance_v2" in data:
+        from chemview_interact import apply_appearance
+        apply_appearance(view,data["appearance_v2"])
     view.apply_camera((QQuaternion(*data["rotation"]), data["zoom"], *data["pan"]))
     view.set_background(data["background"])
     view.molecule_style = data["style"]

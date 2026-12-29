@@ -1,0 +1,35 @@
+QDialog#rareEarth { background:#f6f7fa; }
+QDialog#rareEarth QWidget { font-family:"Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei"; font-size:15px; color:#202a37; }
+QFrame#dbNavigation {background:qlineargradient(x1:0,y1:0,x2:0.4,y2:1,stop:0 #e8f1fb,stop:0.55 #f0f3f9,stop:1 #edf1f7);border-right:1px solid #dee4ed;}
+QFrame#dbNavigation QLabel { background:transparent; }
+QFrame#dbNavigation QLabel#dbBrand { font-weight:600;font-size:21px; padding-left:4px; }
+QFrame#dbNavigation QLabel#dbGroup {font-size:14px;color:#58687b;padding:13px 0 5px 13px;}
+QFrame#dbNavigation QToolButton#dbNavItem {text-align:left; background:transparent; border:none; border-radius:7px; min-height:42px;padding:1px 8px 1px 14px;font-size:16px;}
+QFrame#dbNavigation QToolButton#dbNavItem:hover {background:#e1e9f3;}
+QFrame#dbNavigation QToolButton#dbNavItem:checked {background:#ffffff; color:#005ca6; font-weight:600;border-left:4px solid #0067bf;padding-left:10px;}
+QFrame#dbNavigation QToolButton#dbNavItem:pressed {background:#dce7f1;}
+QFrame#dbNavigation QToolButton#dbNavItem:focus {border:1px solid #98bce0;}
+QFrame#dbNavigation QToolButton#dbNavItem[compactRail="true"] {padding-left:14px;padding-right:12px;}
+QFrame#dbNavigation QToolButton#dbNavItem[compactRail="true"]:checked {padding-left:10px;}
+QWidget#structureCatalog { background:#f6f7fa; }
+QWidget#structureCatalog QLabel#catalogTitle {font-size:26px;font-weight:600;color:#192332;}
+QWidget#structureCatalog QLabel[role="muted"] {color:#536173;font-size:14px;}
+QWidget#structureCatalog QLabel[role="heading"] {font-size:18px;font-weight:600;}
+QWidget#catalogInfo, QWidget#structureCatalog QTableView {background:white;border:1px solid #dfe3ea;border-radius:9px;}
+QWidget#structureCatalog QTableView {alternate-background-color:#f9fafc;selection-background-color:#e1efff;selection-color:#103e6a;}
+QWidget#structureCatalog QTableView::item {padding:0 6px;border:none;}
+QWidget#structureCatalog QTableView::item:selected {background:#dcedff;color:#0c487b;}
+QWidget#structureCatalog QTableView::item:hover:!selected {background:#edf3fb;}
+QWidget#structureCatalog QHeaderView::section {font-weight:600;background:#eef2f8;color:#465669;border:0;border-bottom:1px solid #dfe3eb;padding:5px 3px;}
+QWidget#structureCatalog QSplitter::handle {background:transparent;}
+QWidget#structureCatalog QLineEdit,QWidget#structureCatalog QComboBox,QWidget#structureCatalog QPushButton {
+ background:#fff; border:1px solid #d5dbe3; border-bottom-color:#bcc7d3;border-radius:5px; padding:5px 10px;min-height:26px;}
+QWidget#structureCatalog QComboBox {padding-right:25px;}
+QWidget#structureCatalog QComboBox QAbstractItemView, QWidget#structureCatalog QMenu { background:#fff; color:#172737;selection-background-color:#e3f0fd;selection-color:#153d69; }
+QWidget#structureCatalog QMenu::item:selected {background:#e1efff;color:#184578;}
+QWidget#structureCatalog QLineEdit:focus,QWidget#structureCatalog QComboBox:focus {border-bottom:2px solid #0067b8;padding-bottom:4px;}
+QWidget#structureCatalog QPushButton:hover {background:#f3f7ff;}
+QWidget#structureCatalog QPushButton[primary="true"], QFrame#dbNavigation QToolButton#dbOpen {
+ background:#0067b8;border:1px solid #0060ac; color:white; font-weight:600;padding:6px 12px;min-height:26px;border-radius:6px;}
+QWidget#structureCatalog QPushButton[primary="true"]:hover,QFrame#dbNavigation QToolButton#dbOpen:hover {background:#075b9e;}
+QWidget#structureCatalog QPushButton:disabled {color:#9099a7;background:#edf0f4;border-color:#dfe3ea;}

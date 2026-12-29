@@ -40,6 +40,10 @@ AI 结构助手从文本型 SI PDF 提取文本使用 pypdf，采用 BSD 3-Claus
 
 离线元素属性来自 NCBI PubChem 元素周期表。使用及再分发需按相应贡献者的数据许可核查。Ptable 按钮指向外部网站。Gaussian、GaussView、ORCA、Ptable 与 Qt 等名称用于说明文件兼容性或来源，各自归其权利人所有。[PubChem 元素周期表](https://pubchem.ncbi.nlm.nih.gov/ptable/) · [PubChem 下载条款](https://pubchem.ncbi.nlm.nih.gov/docs/downloads) · [Ptable 使用说明](https://ptable.com/about/)
 
+## 图像导出
+
+Pillow 13.0.0 用于 GIF 动画与 TIFF 图片导出。[Pillow 许可文本](third-party/licenses/Pillow-LICENSE.txt) · [Pillow 源码](https://github.com/python-pillow/Pillow/tree/13.0.0)
+
 ## Multiwfn 工作台
 
 计算由用户自行安装的 Multiwfn 执行。ChemView 启动该程序、转发用户输入，并查看它导出的数据。运行记录和输出放在所选输出根目录的独立子文件夹。

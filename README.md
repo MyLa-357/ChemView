@@ -1,10 +1,10 @@
 # ChemView · Windows x64
 
-**1.0.01**　·　[下载完整 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-1.0.01.zip)　·　[使用说明书](https://github.com/MyLa-357/ChemView/blob/main/output/manual/ChemView_使用说明书.md)　·　[程序源码](https://github.com/MyLa-357/ChemView/tree/main)
+**2.0.0**　·　[下载完整 ZIP](https://github.com/MyLa-357/ChemView/archive/refs/heads/windows-2.0.0.zip)　·　[使用说明书](https://github.com/MyLa-357/ChemView/blob/main/output/manual/ChemView_使用说明书.md)　·　[程序源码](https://github.com/MyLa-357/ChemView/tree/main)
 
 1. 完整解压到本机。保留同一目录下的 `ChemView.exe`、`_internal`、`third-party` 和 `model`。
 2. 双击 `ChemView.exe`，或为它创建桌面快捷方式。不要单独移动 EXE。
-3. 在首页打开水分子示例，或把计算文件拖到窗口。程序内置离线说明书。
+3. 在首页打开水分子示例，或把计算文件拖到窗口。按 F1 打开随包提供的[离线说明书](_internal/ChemView_使用说明书.html)。
 
 如缺少运行库，请安装 [Microsoft Visual C++ v14 x64 运行库](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist/)。桌面程序无需安装 Python。可选的 [SI 命令行工具](SI-CLI/SI-CLI.md) 需要单独的 Python 环境。
 
@@ -20,18 +20,30 @@
 
 ## 本次更新
 
+- 在计算管理中批量筛选和重置日志。Gaussian 多段日志可以查看前序频率的对应结构与原文。
+- 新增配位环境分析、轨道配色、结构拼版和工作区恢复。帮助菜单提供重新编排的 14 章说明书。
+
 - 「工具 → Multiwfn 工作台」集成八项一键分析和手动交互。计算所需的 Multiwfn、Gaussian 工具或 VMD 等需单独安装。可在工作台内查看「使用说明」。
-- 主界面「稀土数据库 → 稀土配体库 · 结构与导入」提供 2,086 条 tmcinvdes 初筛记录及本机导入功能。公开包不附带 V5 研究库和个人数据。
+- 主界面「稀土数据库」直接打开「结构与导入」，提供 2,086 条 tmcinvdes 初筛记录及本机导入功能。公开包不附带 V5 研究库、tmQMg-L 优化库、第三方角色主题或个人数据。说明书第 2 章的扩展研究页面需另行配置。
 - 调节三维等值面时在后台更新网格，连续输入时合并计算。导出使用最终设置。
 
 更新旧版本时，请将完整 ZIP 解压到新文件夹，避免将不同版本的程序和运行库混在一起。
 
+## 程序自检
+
+在解压目录的 PowerShell 中运行以下命令。等待程序退出后，在系统临时目录查看最新的 ChemView 自检 JSON 报告。
+
+~~~powershell
+Start-Process -FilePath .\ChemView.exe -ArgumentList '--self-test' -Wait
+Get-ChildItem "$env:TEMP\ChemView-2.0.0-check-*.json" | Sort-Object LastWriteTime -Descending | Select-Object -First 1 | Get-Content
+~~~
+
 ## 文件核对
 
-在解压后的文件夹里用 PowerShell 运行 `Get-FileHash .\ChemView.exe -Algorithm SHA256`。ChemView 1.0.01 主程序的 SHA-256 为
+在解压后的文件夹里用 PowerShell 运行 `Get-FileHash .\ChemView.exe -Algorithm SHA256`。ChemView 2.0.0 主程序的 SHA-256 为
 
 ```text
-f550196671bc472ebe99fd7c84117c0ea09fbaad7cdee8b1f679cc7b0d814adc
+693d37bc36ed07d256ecaef5dfe96dc991569191ca360de4fa63f3b6a0b751d4
 ```
 
 [程序文件校验清单](SHA256SUMS.txt)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)　·　[发布前核查](发布前核查.md)

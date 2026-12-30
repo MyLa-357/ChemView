@@ -284,7 +284,7 @@ def _best_match(entries, fingerprint, formula):
     return first.detail.split(" · ")[0], first.detail, first.source, CONFIDENCE_FORMULA, []
 
 
-def recognize(atoms, bonds, *, base=None):
+def recognize(atoms, bonds, *, base=None, personal_path=None):
     """Return ligand hits for the current frame.
 
     ``atoms`` is a sequence of ``(z, x, y, z)`` rows; ``bonds`` may be
@@ -303,6 +303,15 @@ def recognize(atoms, bonds, *, base=None):
         fingerprint = fragment_fingerprint(atoms, group, bonds)
         name, detail, source, confidence, others = _best_match(
             library.get(formula, []), fingerprint, formula)
+        if personal_path is not None:
+            from chemview_personal import matches
+            found = matches(personal_path,fingerprint)
+            if found:
+                others = [r[0] for r in found[1:]] + ([name] if name else []) + others
+                name, source = found[0][0], found[0][1].removeprefix("user:")
+                detail = f"{name} · {source}"
+                confidence = CONFIDENCE_TOPOLOGY
+                others = [x for x in dict.fromkeys(others) if x!=name][:4]
         hits.append(LigandHit(
             indices=tuple(group), heavy_indices=heavy, formula=formula,
             donors=donors, name=name, detail=detail, source=source,

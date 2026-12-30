@@ -5285,7 +5285,11 @@ class MainWindow(QMainWindow):
             return []
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            return ligand_recognition.recognize(frame["atoms"], list(self.view.displayed_bonds()))
+            try:
+                catalog_path = personal_library_path()
+            except OSError:
+                catalog_path = None
+            return ligand_recognition.recognize(frame["atoms"], list(self.view.displayed_bonds()), personal_path=catalog_path)
         finally:
             QApplication.restoreOverrideCursor()
 

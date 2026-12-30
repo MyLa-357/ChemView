@@ -13,6 +13,7 @@ import chemview_ligand_recognition as lr
 from chemview_exchange import validate_ligand
 from chemview_ligands import TMQMG_LIBRARY_FILE, personal_library_path
 from chemview_tasks import tr
+from chemview_personal import collections, read_entry
 
 ROOT = Path(__file__).resolve().parent
 TEMPLATE_DIR = (ROOT.parent if ROOT.name == '_internal' else ROOT)/'model'/'templates'/'xyz'
@@ -38,7 +39,8 @@ def databases():
     try:
         local = personal_library_path()
         paths.update(tmqmg=local.with_name(TMQMG_LIBRARY_FILE), personal=local)
-    except OSError:
+        paths.update({key:local for key in collections(local)})
+    except (OSError,sqlite3.Error):
         pass
     return {k:v for k,v in paths.items() if v.is_file()}
 
@@ -58,9 +60,13 @@ def page(path, kind, term, offset):
         sql = "SELECT id,id,formula,donor,smiles FROM ligands WHERE 1"
         columns = ('id','formula','smiles')
     else:
-        sql = "SELECT id,name,formula,'',filename FROM structures WHERE 1"
+        sql = """SELECT id,name,formula,'',filename FROM structures WHERE atom_count>0
+                 AND lower(filename) NOT LIKE '%.smi' AND lower(filename) NOT LIKE '%.smiles'"""
         columns = ('name','filename','formula','smiles')
     params = []
+    if kind.startswith("user:"):
+        sql += " AND source=?"
+        params.append(kind)
     if term:
         sql += " AND ("+" OR ".join("instr("+c+",?)>0" if c=='smiles' else
                                      "instr(lower("+c+"),lower(?))>0" for c in columns)+")"
@@ -146,8 +152,8 @@ def load(path, kind, identifier, nsites):
                 item.note = tr("库中有待复核的键长","Flagged bond lengths")
             return item
         row = db.execute("SELECT * FROM structures WHERE id=?",(identifier,)).fetchone()
-        data = cv.parse_content(zlib.decompress(row['text']).decode(),row['filename'])
-        if data['type']=='SMILES':
+        data = read_entry(zlib.decompress(row['text']).decode(),row['filename'],cv.parse_content)
+        if data.get('sketch') or data['type']=='SMILES':
             raise ValueError(tr("此条目只有二维结构，请提供三维坐标。","2D entry. Provide a 3D structure."))
         return from_frame(row['name'],data['frames'][data.get('defaultFrame',0)],row['charge'])
 

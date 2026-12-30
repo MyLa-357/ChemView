@@ -378,8 +378,8 @@ def _bracket_symbol(token, z_from_symbol):
     return _element(match.group(0) if match else "C", z_from_symbol)
 
 
-def parse_smiles(smiles, z_from_symbol, make_bonds, label=None):
-    """Parse a SMILES string, including ring-closure digits."""
+def smiles_graph(smiles, z_from_symbol):
+    """Read explicit atoms and connectivity without computing a 2D layout."""
     tokens = _smiles_tokens(smiles)
     atoms, bonds, rings, branches = [], [], {}, []
     current = None
@@ -423,8 +423,16 @@ def parse_smiles(smiles, z_from_symbol, make_bonds, label=None):
         pending_bond = None
     if rings:
         raise ValueError(Message("SMILES 环编号未闭合", "Unclosed SMILES ring"))
+    if branches:
+        raise ValueError(Message("SMILES 括号不匹配", "Unmatched SMILES branch"))
     if not atoms:
         raise ValueError(Message("SMILES 中没有原子", "No atoms in SMILES"))
+    return atoms, bonds
+
+
+def parse_smiles(smiles, z_from_symbol, make_bonds, label=None):
+    """Parse a SMILES string, including ring-closure digits."""
+    atoms, bonds = smiles_graph(smiles, z_from_symbol)
     coords = _smiles_layout(atoms, bonds)
     orders = {"=": 2, "#": 3, ":": SOLID_DASH}
     return _frame(coords, [(a, b, orders.get(order, 1)) for a, b, order in bonds],

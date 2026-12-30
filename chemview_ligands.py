@@ -4,15 +4,16 @@ from pathlib import Path
 import sqlite3
 import zlib
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, QStandardPaths, QThread, Qt, QUrl, Signal
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QSignalBlocker, QStandardPaths, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QInputDialog, QMenu, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
+    QAbstractItemView, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QMenu, QMessageBox, QPushButton, QSplitter, QStackedWidget, QTableView, QVBoxLayout, QWidget,
 )
 
 from chemview_i18n import Message, add_item, bind_text, display, error_text, text_widget
-from chemview_library_import import STRUCTURE_SUFFIXES, import_structures, read_personal
+from chemview_library_import import read_personal
+from chemview_personal import read_entry
 from chemview_theme import status_color
 
 
@@ -30,8 +31,6 @@ SOURCES = {
     "complexbuild": "Complex Build", "ccdc": "CCDC", "file": Message("本地文件", "Local Files"),
 }
 IMPORT_TITLE = Message("批量导入配体库…", "Import into Library…")
-IMPORT_FILTER = Message("结构与压缩包 (%s)", "Structures and ZIP Files (%s)") % " ".join(
-    f"*{extension}" for extension in (*STRUCTURE_SUFFIXES, ".zip"))
 ROW_ID = Qt.ItemDataRole.UserRole
 ONLINE_RESOURCES = (
     ("Complex Build", "https://complexbuild.sparkle.pro.br/", Message(
@@ -60,19 +59,10 @@ def personal_library_path():
     return Path(directory).resolve() / "personal-structures.sqlite3"
 
 
-class LibraryImport(QThread):
-    def __init__(self, parent, path, files, source, parse_structure):
-        super().__init__(parent)
-        self.path, self.files, self.source = path, files, source
-        self.parse_structure = parse_structure
-        self.results = None
-        self.error = None
-
-    def run(self):
-        try:
-            self.results = import_structures(self.path, self.files, self.source, self.parse_structure)
-        except (OSError, sqlite3.Error) as exc:
-            self.error = exc
+def source_label(key):
+    if key.startswith("user:"):
+        return Message("我的库 · %s", "My library · %s") % key[5:]
+    return SOURCES.get(key,key)
 
 
 class CatalogModel(QAbstractTableModel):
@@ -105,7 +95,7 @@ class CatalogModel(QAbstractTableModel):
             audit = (Message("未复核", "Not Audited") if row["issue_count"] is None else
                      REVIEW if row["issue_count"] else IN_RANGE)
             return display((row["name"], row["donor"] or "—", row["formula"], audit,
-                            SOURCES.get(row["source"], row["source"]))[col])
+                            source_label(row["source"]))[col])
         return None
 
     def replace(self, rows):
@@ -306,6 +296,9 @@ class LigandLibraryPanel(QWidget):
             FROM structures ORDER BY name COLLATE NOCASE, id
         """, (TMQMG_PREFIX,))
         self.records = [*self.bundled_records, *tmqmg, *personal]
+        for key in sorted({row["source"] for row in personal}):
+            if self.source.findData(key) < 0:
+                add_item(self.source,source_label(key),key)
 
     def filter_rows(self, *_, selection=None):
         smiles_query = self.query.text().strip()
@@ -371,7 +364,14 @@ class LigandLibraryPanel(QWidget):
             if row is None:
                 raise ValueError(str(ligand_id))
             text = zlib.decompress(row['text']).decode()
-            data = self.parse_structure(text, row['filename'])
+            if not row["atom_count"] and row["smiles"]:
+                self.clear_preview(Message("配位编码 SMILES · 仅供检索和复制，未提供三维坐标。",
+                                           "Encoded SMILES · Search or copy only. No 3D coordinates."))
+                self.smiles.setText(row["smiles"])
+                self.smiles.setCursorPosition(0)
+                bind_text(self.parameters["source"],"setText",source_label(row["source"]))
+                return
+            data = read_entry(text, row['filename'], self.parse_structure)
         except (ValueError, sqlite3.Error, zlib.error) as exc:
             self.clear_preview(Message("无法读取配体结构。\n%s", "Could not load the ligand structure.\n%s") % error_text(exc))
             return
@@ -387,16 +387,18 @@ class LigandLibraryPanel(QWidget):
             "charge": str(row['charge']) if row['charge'] is not None else "—",
             "atoms": Message("%d（重原子 %d）", "%d (%d heavy)") % (row['atom_count'], row['heavy_atoms']),
             "rotors": str(row['rotatable_bonds']) if row['rotatable_bonds'] is not None else "—",
-            "source": SOURCES[row['source']], "reference": row['reference'] or "—",
+            "source": source_label(row['source']), "reference": row['reference'] or "—",
         }
         for name, value in values.items():
             bind_text(self.parameters[name], "setText", value)
+        if data.get("sketch"):
+            bind_text(self.parameter_labels["formula"], "setText", Message("二维示意 · 显式原子","2D sketch · Explicit atoms"))
         self.smiles.setText(row['smiles'])
         self.smiles.setCursorPosition(0)
         self.preview.set_data(data)
         self.preview.reset_camera()
         self.preview_stack.setCurrentWidget(self.preview)
-        self.exchange_btn.setEnabled(True)
+        self.exchange_btn.setEnabled(not data.get("sketch"))
         self.open_btn.setEnabled(True)
 
     def clear_preview(self, message):
@@ -413,47 +415,26 @@ class LigandLibraryPanel(QWidget):
                 "无法打开浏览器。可以复制此网址：\n%s", "Could not open the browser. Copy this address:\n%s") % link))
 
     def start_import(self):
-        directory = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
-        files, _ = QFileDialog.getOpenFileNames(self, display(IMPORT_TITLE), directory, display(IMPORT_FILTER))
-        if not files:
+        from chemview_import_ui import choose_import
+        self.import_worker = True
+        try:
+            result = choose_import(self,self.personal_path,self.parse_structure)
+        except (OSError,sqlite3.Error) as exc:
+            QMessageBox.warning(self,display(IMPORT_TITLE),error_text(exc))
             return
-        choices = {display(name): key for key, name in SOURCES.items() if key not in ("bundled", TMQMG_SOURCE)}
-        source, ok = QInputDialog.getItem(self, display(IMPORT_TITLE), display(Message("结构来源", "Structure Source")),
-                                          list(choices), 0, False)
-        if not ok:
-            return
-        self.import_worker = LibraryImport(self, self.personal_path, files, choices[source], self.parse_structure)
-        self.import_worker.finished.connect(self.finish_import)
-        self.import_btn.setEnabled(False)
-        bind_text(self.import_btn, "setText", Message("正在导入…", "Importing…"))
-        self.import_worker.start()
+        finally:
+            self.import_worker = None
+        if result:
+            self.show_import(*result)
 
-    def finish_import(self):
-        worker = self.import_worker
-        self.import_worker = None
-        worker.deleteLater()
-        self.import_btn.setEnabled(True)
-        bind_text(self.import_btn, "setText", IMPORT_TITLE)
-        if worker.error is not None:
-            QMessageBox.warning(self, display(IMPORT_TITLE), error_text(worker.error))
-            return
-        imported, duplicates, errors = worker.results
-        if imported:
-            self.reload_records()
-            with QSignalBlocker(self.source), QSignalBlocker(self.donor), QSignalBlocker(self.query), QSignalBlocker(self.review_only):
-                self.source.setCurrentIndex(self.source.findData(worker.source))
-                self.donor.setCurrentIndex(0)
-                self.query.clear()
-                self.review_only.setChecked(False)
-            self.filter_rows(selection=imported[0])
-        result = display(Message("已导入 %d 个结构，跳过 %d 个重复项，%d 个无法读取。",
-                                 "Imported %d structures. Skipped %d duplicates. %d could not be read.")
-                         % (len(imported), duplicates, len(errors)))
-        if errors:
-            details = "\n".join(f"{name} · {error_text(error)}" for name, error in errors[:8])
-            QMessageBox.warning(self, display(IMPORT_TITLE), result + "\n\n" + details)
-        else:
-            QMessageBox.information(self, display(IMPORT_TITLE), result)
+    def show_import(self,source,identifier):
+        self.reload_records()
+        with QSignalBlocker(self.source), QSignalBlocker(self.donor), QSignalBlocker(self.query), QSignalBlocker(self.review_only):
+            self.source.setCurrentIndex(self.source.findData(source))
+            self.donor.setCurrentIndex(0)
+            self.query.clear()
+            self.review_only.setChecked(False)
+        self.filter_rows(selection=identifier)
 
     def open_selected(self, *_):
         if self.record is not None:

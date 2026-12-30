@@ -213,8 +213,31 @@ class ExchangeDialog(QDialog):
         self.split.setSizes([370,715])
         self.switch()
 
+    def add_collections(self):
+        for key in self.db:
+            if key.startswith("user:") and self.source.findData(key)<0:
+                self.source.addItem(tr("我的库 · ","My library · ")+key[5:],key)
+
+    def import_library(self):
+        from chemview_import_ui import choose_import
+        result=choose_import(self,sources.personal_library_path(),cv.parse_content)
+        if not result:
+            return
+        catalog=getattr(self.main.rare_earth_dialog,"catalog",None)
+        if catalog is not None:
+            catalog.show_import(*result)
+        self.db=sources.databases()
+        if self.source.findData("personal")<0:
+            self.source.addItem(tr("个人配体库","Personal library"),"personal")
+        self.add_collections()
+        kind=result[0] if result[0].startswith("user:") else "personal"
+        with QSignalBlocker(self.source):
+            self.source.setCurrentIndex(self.source.findData(kind))
+        self.switch()
+
     def _source_controls(self,l):
-        l.addWidget(label(tr("选择新配体","Choose a Ligand"),"heading"))
+        row(l,label(tr("选择新配体","Choose a Ligand"),"heading"),None,
+            button(tr("导入库…","Import library…"),self.import_library))
         self.source=combo()
         choices=[('rare',tr("稀土配体库 · 三维记录","Rare Earth · 3D records")),
                  ('screen',tr("tmcinvdes·配体初筛库","tmcinvdes · Ligand Screening")),
@@ -230,6 +253,7 @@ class ExchangeDialog(QDialog):
             if kind=='templates' and not sources.TEMPLATE_DIR.is_dir():
                 continue
             self.source.addItem(text,kind)
+        self.add_collections()
         self.source.currentIndexChanged.connect(self.switch)
         l.addWidget(self.source)
         self.query=QLineEdit()
@@ -403,7 +427,7 @@ class ExchangeDialog(QDialog):
         elif kind=='open':
             for doc in self.main.documents():
                 frame=doc.view.current()
-                if frame and not frame.get("cell") and (doc.data or {}).get("type")!="SMILES":
+                if frame and not frame.get("cell") and (doc.data or {}).get("type")!="SMILES" and not (doc.data or {}).get("sketch"):
                     self.pool.extend(sources.fragments(f"{doc.name} · Step {doc.view.idx+1}",frame,doc.data.get("charge"),
                                                        list(doc.view.displayed_bonds())))
             self.populate(0)

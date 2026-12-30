@@ -102,6 +102,21 @@ def run():
         check("Ligand exchange", fit.poses[0].feasible and result["charge"] is None
               and result["mult"] is None and len(result["frames"][0]["atoms"]) == 14
               and result["frames"][0]["atoms"][:len(fit.keep)] == [atoms[i] for i in fit.keep])
+        from chemview_import_ui import ImportDialog
+        from chemview_library_sources import local_files
+        from chemview_personal import import_library
+        with tempfile.TemporaryDirectory() as scratch:
+            catalog = Path(scratch) / "test.sqlite3"
+            items = local_files([base / "templates" / "xyz" / "HOH.xyz"],catalog)
+            report1 = import_library(catalog,items,"user:Demo",cv.parse_content)
+            report2 = import_library(catalog,items,"user:Demo",cv.parse_content)
+            dialog = ImportDialog(win,catalog,cv.parse_content)
+            dialog.preview(("Demo",items))
+            check("Named library import",dialog.commit.isEnabled() and report1.imported==report2.duplicates==1)
+            record = exchange.sources.load(catalog,"user:Demo",report1.first[1],1)
+            hits = cv.ligand_recognition.recognize(record.atoms,record.bonds,personal_path=catalog)
+            check("Personal ligand recognition",record.formula=="H2O" and hits[0].source=="Demo")
+            dialog.reject()
         Image.init()
         check("Image codecs",all(fmt in Image.SAVE for fmt in ("TIFF","GIF")))
         guide=win.manual_file().read_text(encoding="utf-8") if win.manual_file() else ""

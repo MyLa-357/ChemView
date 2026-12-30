@@ -20,6 +20,9 @@
 
 ## 本次更新
 
+- 在「稀土数据库 → 批量导入配体库」或「替换配体 → 导入库」选择本地数据，或识别公开 GitHub 仓库、子目录和单文件链接。确认后存入本机个人库。二维和配位编码记录不能直接参与三维替换。
+- 选中配体后，工作台淡化其余原子并突出金属中心。双击识别结果行即可替换配体，比较不同朝向后在新标签页打开。单齿替换时在「原配位位点」中选择一条连接。详见[说明书第 5 章](https://github.com/MyLa-357/ChemView/blob/main/output/manual/ChemView_使用说明书.md#lig)。
+- 新配体可以从库、文件、模板、已打开的结构或粘贴坐标中选择。使用 PubChem 时点击查询或按回车会将检索词发送至 PubChem。自动摆放得到未优化的候选结构，请复核供体、电荷和多重度。
 - 在计算管理中批量筛选和重置日志。Gaussian 多段日志可以查看前序频率的对应结构与原文。
 - 新增配位环境分析、轨道配色、结构拼版和工作区恢复。帮助菜单提供重新编排的 14 章说明书。
 
@@ -43,7 +46,7 @@ Get-ChildItem "$env:TEMP\ChemView-2.0.0-check-*.json" | Sort-Object LastWriteTim
 在解压后的文件夹里用 PowerShell 运行 `Get-FileHash .\ChemView.exe -Algorithm SHA256`。ChemView 2.0.0 主程序的 SHA-256 为
 
 ```text
-693d37bc36ed07d256ecaef5dfe96dc991569191ca360de4fa63f3b6a0b751d4
+aa94e6b4700c715665a35e782768375ad4aac3b47b138fa071bce016f25680f8
 ```
 
 [程序文件校验清单](SHA256SUMS.txt)　·　[第三方组件说明](THIRD_PARTY_NOTICES.md)　·　[发布前核查](发布前核查.md)

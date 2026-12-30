@@ -58,15 +58,16 @@ class LigandRecognitionDialog(QDialog):
     """
 
     def __init__(self, parent, hits, on_select, on_clear, on_refresh,
-                 on_visibility=None, colors=None):
+                 on_visibility=None, colors=None, on_replace=None):
         super().__init__(parent)
         bind_text(self, "setWindowTitle", Message("配体识别结果", "Ligand Recognition"))
         self.setWindowFlags(self.windowFlags()
                             | Qt.WindowMinimizeButtonHint
                             | Qt.WindowMaximizeButtonHint)
-        self.resize(820, 360)
+        self.resize(940, 385)
         self.setMinimumSize(680, 300)
         self.on_select = on_select
+        self.on_replace = on_replace
         self.on_visibility = on_visibility
         self.colors = tuple(colors or ())
         self.hits = []
@@ -107,6 +108,7 @@ class LigandRecognitionDialog(QDialog):
         header.resizeSection(_MARK_COLUMN, 62)
         header.setSectionResizeMode(_SMILES_COLUMN, QHeaderView.ResizeMode.Stretch)
         self.table.cellClicked.connect(self._cell_clicked)
+        self.table.cellDoubleClicked.connect(self._double_click)
         self.table.itemChanged.connect(self._item_changed)
         layout.addWidget(self.table, 1)
 
@@ -124,6 +126,13 @@ class LigandRecognitionDialog(QDialog):
         all_off.clicked.connect(lambda: self.set_all(False))
         buttons.addWidget(all_off)
         buttons.addStretch(1)
+        self.unfocus = bind_text(QPushButton(), "setText", Message("恢复全貌", "Show All Atoms"))
+        self.unfocus.clicked.connect(lambda: self.on_select(()))
+        buttons.addWidget(self.unfocus)
+        self.replace_btn = bind_text(QPushButton(), "setText", Message("替换配体…", "Replace Ligand…"))
+        self.replace_btn.setProperty("primary", True)
+        self.replace_btn.clicked.connect(self.replace_current)
+        buttons.addWidget(self.replace_btn)
         clear = bind_text(QPushButton(), "setText", Message("清除标注", "Clear Marks"))
         clear.clicked.connect(on_clear)
         buttons.addWidget(clear)
@@ -136,9 +145,8 @@ class LigandRecognitionDialog(QDialog):
     def _summary_text(self, marked):
         named = sum(1 for h in self.hits if h.confidence != CONFIDENCE_NONE)
         return display(
-            Message("识别到 %d 个片段，其中 %d 个匹配到配体库记录；当前标注 %d 个。勾选首列选择要标注的配体，点击其他列可选中并居中。",
-                    "Found %d fragments, %d matched a catalogue record; %d marked. "
-                    "Tick the first column to choose which ligands are marked; click another column to select and centre.")
+            Message("共 %d 个片段，%d 个匹配，%d 个已标注。单击聚焦配体，双击替换。首列控制标注。",
+                    "%d fragments, %d matches, %d marked. Click to focus, double-click to replace. Tick to mark.")
             % (len(self.hits), named, marked))
 
     def _update_counter(self, marked):
@@ -153,6 +161,7 @@ class LigandRecognitionDialog(QDialog):
     def update_hits(self, hits, enabled=None):
         """Reload rows; ``enabled`` is a set of hit.indices or None for all."""
         self.hits = list(hits)
+        self.focus_hit(None)
         marked = sum(1 for h in self.hits if enabled is None or h.indices in enabled)
         self.summary.setText(self._summary_text(marked))
         self._update_counter(marked)
@@ -214,5 +223,40 @@ class LigandRecognitionDialog(QDialog):
             return
         if column == _MARK_COLUMN:
             # Qt toggles the check box itself; itemChanged carries the callback.
+            self.focus_hit(self.focused)
             return
+        self.focus_hit(self.hits[row])
         self.on_select(self.hits[row].indices)
+
+    def focus_hit(self, hit):
+        self.focused = hit
+        self.unfocus.setEnabled(hit is not None)
+        self.replace_btn.setEnabled(bool(hit and hit.metals and hit.donors and self.on_replace))
+        self.replace_btn.setToolTip(display(
+            Message("请先选中与金属连接的配体", "Select a metal-bound ligand first")
+            if not self.replace_btn.isEnabled() else
+            Message("选择新配体并预览配位方式", "Choose a ligand and preview coordination")))
+        if hit is None:
+            self.table.clearSelection()
+        elif hit in self.hits:
+            self.table.selectRow(self.hits.index(hit))
+
+    def _double_click(self, row, column):
+        if column != _MARK_COLUMN:
+            self._cell_clicked(row, column)
+            self.replace_current()
+
+    def replace_current(self):
+        if self.replace_btn.isEnabled():
+            self.on_replace(self.focused)
+
+    def ensure_view_visible(self):
+        """Anchor over the result panel on first use, keeping the metal visible."""
+        if self.isMaximized() or getattr(self, "_positioned", False):
+            return
+        self._positioned = True
+        area = self.parentWidget().screen().availableGeometry()
+        centre = self.parentWidget().view.mapToGlobal(self.parentWidget().view.rect().center())
+        self.resize(min(self.width(), max(748, centre.x()-area.left()-210)), self.height())
+        self.move(area.left()+8, max(area.top(), min(centre.y()-self.height()//2,
+                                                       area.bottom()-self.height()-50)))

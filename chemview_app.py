@@ -1132,6 +1132,7 @@ def make_surface(cube, dataset, level, detail, positive, negative, esp):
 
 class MolView(QWidget):
     selectionChanged = Signal(list)
+    ligandPicked = Signal(object)
     hoverChanged = Signal(int)
     cameraChanged = Signal()
 
@@ -1151,6 +1152,9 @@ class MolView(QWidget):
         self.vesta_view = False
         self.chemcraft_view = True
         self.ligand_hits = []
+        self.ligand_focus = None
+        self.ligand_boxes = []
+        self.pre_focus_pan = None
         self.ligand_mark_keys = None  # None = mark every recognised fragment
         self.shown_hydrogens = set()
         self.show_cell = True
@@ -1258,6 +1262,9 @@ class MolView(QWidget):
             self.show_axes = True
         self.shown_hydrogens.clear()
         self.ligand_hits.clear()
+        self.ligand_focus = None
+        self.pre_focus_pan = None
+        self.ligand_boxes.clear()
         self.ligand_mark_keys = None
         self.reset_styles_for_changed_atoms(old_atoms, new_atoms)
         self.reset_camera()
@@ -1271,6 +1278,13 @@ class MolView(QWidget):
             atoms = self.current()["atoms"]
             self.shown_hydrogens &= set(self.hydrogen_indices())
             self.ligand_hits.clear()
+            if self.pre_focus_pan is not None:
+                self.pan = self.pre_focus_pan
+                self.pre_focus_pan = None
+            if self.ligand_focus:
+                self.clear_selection()
+            self.ligand_focus = None
+            self.ligand_boxes.clear()
             self.ligand_mark_keys = None
             self.reset_styles_for_changed_atoms(old_atoms, atoms)
             if self.current() is not self.vib_frame:
@@ -1515,7 +1529,17 @@ class MolView(QWidget):
     def _pick_atom(self, pos, modifiers):
         multi = bool(modifiers & Qt.KeyboardModifier.ShiftModifier or
                      modifiers & Qt.KeyboardModifier.ControlModifier)
+        if self.ligand_hits and not multi:
+            for rect, ligand in reversed(self.ligand_boxes):
+                if rect.contains(pos) and ligand in self.ligand_hits:
+                    self.ligandPicked.emit(ligand.indices)
+                    return
         hit = self.atom_at(pos, 5.0, 9.0)
+        if self.ligand_hits and not multi:
+            ligand = next((h for h in self.ligand_hits if hit in h.indices), None)
+            if ligand is not None or hit is None:
+                self.ligandPicked.emit(ligand.indices if ligand else ())
+                return
         if hit is None:
             if not multi:
                 self.clear_selection()
@@ -1549,6 +1573,7 @@ class MolView(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
+        self.ligand_boxes.clear()
         background = QColor(self.background)
         if (self.use_skin_image and self._background is None
                 and QApplication.instance().property(SKIN_IMAGE_PROPERTY) is not None):
@@ -1646,6 +1671,12 @@ class MolView(QWidget):
         visible_set = set(visible)
         active = [i for i in self.selected if i in visible_set]
         selected = active if show_selection else []
+        focus = self.ligand_focus if screen else None
+        lit = set(focus.indices + focus.metals) if focus else set()
+        central = set(focus.metals) if focus else set()
+        if focus:
+            # A fragment's atom order is not a measurement path.
+            selected = []
         def default_color(z):
             if self.vesta_view:
                 rgb = VESTA_COLORS.get(Z_SYMBOL.get(z, ""))
@@ -1672,6 +1703,9 @@ class MolView(QWidget):
         selected_set = set(selected)
         styles = [self.atom_styles.get(i, self.molecule_style) for i in range(n)]
         labels = [self.atom_label(i, atom[0]) for i, atom in enumerate(atoms)]
+        if focus:
+            for i in central & visible_set:
+                labels[i] = labels[i] or Z_SYMBOL.get(atoms[i][0], "")
         radii = [max(8 if labels[i] else 3.5, math.sqrt(RADII.get(atom[0], 0.9) / 0.31) * scale * 0.25) if style == "ball"
                  else 9 if labels[i] or i in selected_set else 5 if style == "stick" else 3
                  for i, (atom, style) in enumerate(zip(atoms, styles))]
@@ -1697,8 +1731,12 @@ class MolView(QWidget):
         # Form pairs before excluding hidden atoms so an angle never skips a hidden vertex.
         selection_pairs = {tuple(sorted((a, b))) for a, b in zip(self.selected, self.selected[1:])
                            if a in selected_set and b in selected_set}
+        if focus:
+            selection_pairs = {(min(i,j),max(i,j)) for i,j,_ in bonds
+                               if i in lit and j in lit and (i in central) != (j in central)}
+            selection_ink = QColor("#ffaf37" if dark_background else "#c25a00")
         self.draw_bonds(p, bonds, centers, colors, styles, scale, dark_background,
-                        selection_pairs, selection_ink)
+                        selection_pairs, selection_ink, lit)
         p.setOpacity(1.)
         if selection_pairs:
             connected = {tuple(sorted((i, j))) for i, j, _ in bonds}
@@ -1708,11 +1746,14 @@ class MolView(QWidget):
             p.setPen(QPen(selection_ink, 2.8, Qt.PenStyle.DashLine))
             for a, b in unconnected:
                 p.drawLine(centers[a], centers[b])
-        for i in sorted(visible, key=lambda i: pts[i][2]):
+        for i in sorted(visible, key=lambda i: (i in central, i in lit, pts[i][2])):
             center, r, base = centers[i], radii[i], colors[i]
-            p.setOpacity(self.atom_alpha.get(i,1.))
+            muted = focus and i not in lit
+            p.setOpacity(.17 if muted else 1. if focus else self.atom_alpha.get(i,1.))
             self.draw_atom(p, center, r, base, styles[i], dark_background)
             p.setOpacity(1.)
+            if muted:
+                continue
             if motion and self.vib_weights[i] >= RELATIVE_HIGHLIGHT:
                 if self.show_vib_paths:
                     start, end = (QPointF(*self.project((x - cx, y - cy, z - cz), W, H, scale)[:2])
@@ -1720,7 +1761,7 @@ class MolView(QWidget):
                     draw_motion_path(p, start, end, dark_background)
                 if self.show_vib_atoms:
                     draw_vibrating_atom(p, center, r, self.vib_weights[i], dark_background)
-            if i in selected_set:
+            if i in selected_set or i in central:
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 ring = r + 4
                 p.setPen(QPen(selection_outline, 6.0))
@@ -1729,7 +1770,7 @@ class MolView(QWidget):
                 p.drawEllipse(center, ring, ring)
             if labels[i]:
                 self.draw_atom_label(p, center, r, base, labels[i], styles[i])
-        if self.ligand_hits:
+        if self.ligand_hits and screen:
             self.draw_ligand_marks(p, centers, radii, visible_set, W, H, dark_background)
         if paths:
             p.setPen(QPen(QColor("#ffb864" if dark_background else "#b35722"),
@@ -1757,7 +1798,7 @@ class MolView(QWidget):
         if show_measurements and self.measurements:
             self.draw_measurements(p, frame["atoms"], atoms, centers, visible_set, W, H, dark_background, screen)
         if show_info:
-            self.draw_scene_info(p, frame, atoms, active, W, foreground)
+            self.draw_scene_info(p, frame, atoms, [] if focus else active, W, foreground)
         return pts, radii
 
     def draw_measurements(self, painter, original_atoms, atoms, centers, visible, width, height, dark, screen=False):
@@ -1823,7 +1864,7 @@ class MolView(QWidget):
             p.drawPoints(points)
 
     def draw_bonds(self, p, bonds, centers, colors, styles, scale, dark_background,
-                   selection_pairs, selection_ink):
+                   selection_pairs, selection_ink, lit=None):
         ball_pen = QPen(QColor('#9cadc2' if dark_background else '#7a8ca5'),
                         max(1.0, min(5.0, scale * 0.055)))
         stick_width = max(4.0, min(10.0, scale * 0.11))
@@ -1845,7 +1886,8 @@ class MolView(QWidget):
             a, b = centers[i], centers[j]
             start_pen, end_pen = pens[i], pens[j]
             ink=self.bond_ink.get(tuple(sorted((i,j))))
-            p.setOpacity(min(self.atom_alpha.get(i,1.),self.atom_alpha.get(j,1.)))
+            p.setOpacity((1. if i in lit and j in lit else .15) if lit else
+                         min(self.atom_alpha.get(i,1.),self.atom_alpha.get(j,1.)))
             if ink:
                 start_pen,end_pen=QPen(start_pen),QPen(end_pen)
                 start_pen.setColor(QColor(ink))
@@ -1921,6 +1963,8 @@ class MolView(QWidget):
         p.setFont(font)
         metrics = QFontMetricsF(font)
         for slot, hit in enumerate(self.ligand_hits):
+            if self.ligand_focus and self.ligand_focus is not hit:
+                continue
             if (self.ligand_mark_keys is not None
                     and hit.indices not in self.ligand_mark_keys):
                 continue
@@ -1930,25 +1974,43 @@ class MolView(QWidget):
                 continue
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(color, 2.0))
-            for i in indices:
-                ring = radii[i] + 3
-                p.drawEllipse(centers[i], ring, ring)
+            if not self.ligand_focus:
+                for i in indices:
+                    ring = radii[i] + 3
+                    p.drawEllipse(centers[i], ring, ring)
             text = hit.label
             if len(text) > 30:
                 text = text[:29] + "…"
             cx = sum(centers[i].x() for i in indices) / len(indices)
             cy = sum(centers[i].y() for i in indices) / len(indices)
-            top = min(centers[i].y() - radii[i] for i in indices) - 10
+            occupied = [i for i in hit.indices + hit.metals if i in visible]
+            top = min(centers[i].y() - radii[i] for i in occupied if i not in hit.metals or self.ligand_focus) - 12
             cy = min(cy, top)
             rect = metrics.boundingRect(text).adjusted(-8, -4, 8, 4)
             rect.moveCenter(QPointF(max(rect.width() / 2 + 4,
                                         min(width - rect.width() / 2 - 4, cx)),
                                     max(rect.height() / 2 + 4, cy - rect.height() / 2)))
+            # Keep the metal halo, the active fragment and prior labels unobscured.
+            if self.ligand_focus or slot < 40:
+                obstacles = [QRectF(centers[i].x()-radii[i]-7, centers[i].y()-radii[i]-7,
+                                    2*radii[i]+14, 2*radii[i]+14) for i in occupied]
+                obstacles.extend(box.adjusted(-2,-2,2,2) for box,_ in self.ligand_boxes)
+                candidates = [rect,rect.translated(0,max(centers[i].y()+radii[i] for i in occupied)+12-rect.top())]
+                for mult in range(1,5):
+                    for sign in (-1,1):
+                        candidates.append(rect.translated(0,sign*mult*(rect.height()+4)))
+                        candidates.append(rect.translated(sign*mult*(rect.width()+5),0))
+                region = QRectF(4,46,width-8,height-50)
+                rect = next((box for box in candidates if region.contains(box)
+                             and not any(box.intersects(other) for other in obstacles)),None)
+                if rect is None:
+                    continue
             p.setBrush(QColor(12, 14, 20, 205) if dark else QColor(255, 255, 255, 225))
             p.setPen(QPen(color, 1.2))
             p.drawRoundedRect(rect, 6, 6)
             p.setPen(color if dark else color.darker(150))
             p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+            self.ligand_boxes.append((rect, hit))
 
     def atom_label(self, index, atomic_number, *, number_prefix=""):
         element = Z_SYMBOL.get(atomic_number, str(atomic_number)) if self.show_element_labels else ""
@@ -3482,6 +3544,7 @@ class MainWindow(QMainWindow):
         document.editor.setFont(ce.ui_font_rel(1))
         document.editor.textChanged.connect(self.register_untitled)
         document.view.selectionChanged.connect(self.on_selection_changed)
+        document.view.ligandPicked.connect(self.select_ligand_atoms)
         document.view.hoverChanged.connect(self.on_atom_hover)
         return document
 
@@ -4306,8 +4369,13 @@ class MainWindow(QMainWindow):
         if self.timer.isActive():
             self.toggle_play()
         self.view.stop_vibration()
+        if self.ligand_dialog:
+            self.ligand_dialog.hide()
         self.results.invalidate()
         self.document = document
+        if self.ligand_dialog and document.view.ligand_hits:
+            self.ligand_dialog.update_hits(document.view.ligand_hits, document.view.ligand_mark_keys)
+            self.ligand_dialog.focus_hit(document.view.ligand_focus)
         self.editor_stack.setCurrentWidget(self.editor)
         self.editor_tools.set_editor(self.editor)
         self.refresh_document()
@@ -5225,6 +5293,8 @@ class MainWindow(QMainWindow):
         if self.view.ligand_hits:
             self.clear_ligand_marks()
             return
+        if self.timer.isActive():
+            self.toggle_play()
         hits = self._recognize_ligands()
         if not hits:
             self.ligand_btn.setChecked(False)
@@ -5238,10 +5308,11 @@ class MainWindow(QMainWindow):
             self.ligand_dialog = LigandRecognitionDialog(
                 self, hits, self.select_ligand_atoms, self.clear_ligand_marks,
                 self.refresh_ligand_marks, self.set_ligand_visibility,
-                LIGAND_MARK_COLORS)
+                LIGAND_MARK_COLORS, self.replace_recognized_ligand)
         else:
             self.ligand_dialog.update_hits(hits)
         self.ligand_dialog.show()
+        self.ligand_dialog.ensure_view_visible()
         self.ligand_dialog.raise_()
         self.ligand_dialog.activateWindow()
         self.ligand_btn.setChecked(True)
@@ -5256,6 +5327,8 @@ class MainWindow(QMainWindow):
         self.view.update()
 
     def refresh_ligand_marks(self):
+        if self.view.ligand_focus:
+            self.select_ligand_atoms(())
         hits = self._recognize_ligands()
         previous = self.view.ligand_mark_keys
         keys = {hit.indices for hit in hits}
@@ -5268,6 +5341,8 @@ class MainWindow(QMainWindow):
         self.ligand_btn.setChecked(bool(hits))
 
     def clear_ligand_marks(self):
+        if self.view.ligand_focus:
+            self.select_ligand_atoms(())
         self.view.ligand_hits.clear()
         self.view.ligand_mark_keys = None
         self.view.update()
@@ -5276,10 +5351,35 @@ class MainWindow(QMainWindow):
             self.ligand_dialog.hide()
 
     def select_ligand_atoms(self, indices):
+        hit = next((h for h in self.view.ligand_hits if h.indices == indices), None)
+        if indices and not hit:
+            return
         self.exit_editor_full()
+        if hit and self.view.pre_focus_pan is None:
+            self.view.pre_focus_pan = self.view.pan
+        self.view.ligand_focus = hit
+        if self.ligand_dialog:
+            self.ligand_dialog.focus_hit(hit)
+            if hit and not self.ligand_dialog.isVisible():
+                self.ligand_dialog.show()
+                self.ligand_dialog.ensure_view_visible()
         self.view.selected = list(indices)
         self.view.selectionChanged.emit(list(indices))
-        self.center_selected_atoms()
+        if hit:
+            self.view.repaint()
+            target = [self.view._pts[i] for i in hit.indices + hit.metals if i < len(self.view._pts)]
+            if target:
+                self.view.pan += QPointF(self.view.width()/2 - sum(p[0] for p in target)/len(target),
+                                         self.view.height()/2 - sum(p[1] for p in target)/len(target))
+        elif self.view.pre_focus_pan is not None:
+            self.view.pan = self.view.pre_focus_pan
+            self.view.pre_focus_pan = None
+        self.view.update()
+
+    def replace_recognized_ligand(self, hit):
+        from chemview_exchange_ui import launch
+        from chemview_tasks import guarded
+        guarded(self.ligand_dialog, lambda: launch(self, hit))
 
     def center_selected_atoms(self):
         if not self.view.selected:
@@ -5498,6 +5598,11 @@ class MainWindow(QMainWindow):
                 timer.start()
 
     def on_selection_changed(self, selected):
+        if self.view.ligand_focus and tuple(selected) != self.view.ligand_focus.indices:
+            self.view.ligand_focus = None
+            self.view.pre_focus_pan = None
+            if self.ligand_dialog:
+                self.ligand_dialog.focus_hit(None)
         self.panel.highlight_coord_selection(selected)
         # Selection details are drawn in the structure viewport HUD instead.
         self.view.update()

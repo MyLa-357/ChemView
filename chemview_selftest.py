@@ -87,6 +87,21 @@ def run():
         db=open_catalog()
         try:check("tmcinvdes",db.execute("SELECT count(*) FROM ligands").fetchone()[0]>0)
         finally:db.close()
+        # Exercise the packaged exchange modules offline, with public examples only.
+        import chemview_exchange_ui as exchange
+        p = base / "Fe(CN)6_3-.gjf"
+        frame = cv.parse_content(p.read_text(encoding="utf-8"), p.name)["frames"][0]
+        atoms, bonds = frame["atoms"], frame["bonds"]
+        hits = cv.ligand_recognition.recognize(atoms, bonds)
+        check("Ligand recognition", len(hits) == 6 and all(len(h.metals) == 1 for h in hits))
+        water = next(x for x in exchange.sources.templates() if x.formula == "H2O")
+        sites = exchange.geo.contacts(hits[0], bonds)
+        donors, _ = exchange.geo.suggest(water.atoms, water.bonds, 1)
+        fit = exchange.geo.search(atoms, hits[0].indices, sites, water.atoms, water.bonds, donors)
+        result, _ = exchange.geo.assembled(atoms, bonds, water.atoms, water.bonds, fit, fit.poses[0], p.name)
+        check("Ligand exchange", fit.poses[0].feasible and result["charge"] is None
+              and result["mult"] is None and len(result["frames"][0]["atoms"]) == 14
+              and result["frames"][0]["atoms"][:len(fit.keep)] == [atoms[i] for i in fit.keep])
         Image.init()
         check("Image codecs",all(fmt in Image.SAVE for fmt in ("TIFF","GIF")))
         guide=win.manual_file().read_text(encoding="utf-8") if win.manual_file() else ""

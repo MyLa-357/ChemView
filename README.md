@@ -10,6 +10,7 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 
 ## 2.0.0 更新内容
 
+- **识别与替换配体**　单击配体可淡化其他片段并突出金属中心。双击识别结果行，选择新配体，核对供体和配位位点，比较候选后在新标签页打开。详见[说明书第 5 章](output/manual/ChemView_使用说明书.md#lig)。
 - **稀土数据库**　公开版直接打开「结构与导入」，在同一窗口检索、预览或批量导入结构。小窗口下，配体来源保留在右侧参数区。
 - **多步日志**　对 Gaussian 的 Freq 后接 Stable 或 NBO 的任务，频率页保留前序振动表和原文位置。热化学数据按任务段区分。
 - **批量计算管理**　按 Ctrl+Shift+M 筛选日志、查看虚频、记录几何参数、导出 Excel，或重置当前批次。
@@ -33,6 +34,7 @@ ChemView 可以在同一窗口查看分子与晶体结构，对照计算日志�
 | 想查看的内容 | 示例文件 |
 |---|---|
 | 水分子的三维结构 | [HOH.xyz](model/templates/xyz/HOH.xyz) |
+| 配体识别与替换 | [Fe(CN)₆ 示例](model/Fe%28CN%296_3-.gjf) |
 | 苯的波函数 | [benzene.fch](model/benzene.fch) |
 | IRC 反应路径 | [DA_IRC.out](model/IRC/DA_IRC.out) |
 
@@ -101,6 +103,7 @@ Copy-Item -LiteralPath 'model','third-party','THIRD_PARTY_NOTICES.md','发布前
 
 - 需要外部分析时单独安装 [Multiwfn](http://sobereva.com/multiwfn/)，首次使用时在程序内选择可执行文件。转换 CHK 时需要 Gaussian 的 formchk，使用外部光线追踪时还需要 VMD 与 Tachyon。下载包不附带这些程序。
 - SI 本地提取可离线使用。启用 AI 提取前，将 `SI_API_KEY`、`SI_API_BASE` 和 `SI_MODEL` 配置为环境变量。调用接口会向所选服务发送选中页面的文本。
+- 配体替换支持离线库、已打开结构、模板、文件和粘贴坐标。使用 PubChem 时，点击查询或按回车会把检索词发给 PubChem。候选按配位几何和空间拥挤程度排序，尚未进行能量优化。
 - 公开下载包不包含 V5 研究库、第三方角色主题、tmQMg-L 优化结构、个人计算文件、另行导入的配体、本地 AI 模型、用户设置或访问密钥。再分发前请查阅[第三方组件说明](THIRD_PARTY_NOTICES.md)和[发布前核查](发布前核查.md)。
 
 源码保留可选研究页面的接入逻辑，需要另行提供完整的本地研究库资源（入口为项目根目录下的 `rare_earth/index.html`）和匹配版本的 Qt WebEngine。公开 Windows 包仅使用本机结构与导入页面。

@@ -102,6 +102,19 @@ def run():
         check("Ligand exchange", fit.poses[0].feasible and result["charge"] is None
               and result["mult"] is None and len(result["frames"][0]["atoms"]) == 14
               and result["frames"][0]["atoms"][:len(fit.keep)] == [atoms[i] for i in fit.keep])
+        # Exercise the actual periodic-table picker and the packaged XYZ writer.
+        from chemview_atom_replace import AtomDialog
+        win.open_path(str(p))
+        win.results.select_atoms([0])
+        picker = AtomDialog(win)
+        picker.tiles[27].click()
+        picker.commit()
+        replaced, xyz = picker.result_data
+        reread = cv.parse_xyz(xyz, replaced["name"])["frames"][0]
+        check("Atom replacement", len(picker.tiles) == 118 and win.view.current()["atoms"] == atoms
+              and reread["atoms"] == [[27, *atoms[0][1:]], *atoms[1:]]
+              and replaced["charge"] is None and replaced["mult"] is None)
+        picker.deleteLater()
         from chemview_import_ui import ImportDialog
         from chemview_library_sources import local_files
         from chemview_personal import import_library
@@ -121,7 +134,7 @@ def run():
         check("Image codecs",all(fmt in Image.SAVE for fmt in ("TIFF","GIF")))
         guide=win.manual_file().read_text(encoding="utf-8") if win.manual_file() else ""
         check("Guide", all(tag in guide for tag in ('id="database"', 'id="catalog"', 'id="logs"', 'id="fig"'))
-              and "文档结束" not in guide)
+              and "替换并在新标签页打开" in guide and "文档结束" not in guide)
         report["passed"]=True
         win.hide()
     except Exception:

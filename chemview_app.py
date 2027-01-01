@@ -1131,6 +1131,7 @@ def make_surface(cube, dataset, level, detail, positive, negative, esp):
 
 
 class MolView(QWidget):
+    link_selection = True
     selectionChanged = Signal(list)
     ligandPicked = Signal(object)
     hoverChanged = Signal(int)
@@ -1730,7 +1731,7 @@ class MolView(QWidget):
         bonds = [(i, j, order) for i, j, order in self.displayed_bonds() if i in visible_set and j in visible_set]
         # Form pairs before excluding hidden atoms so an angle never skips a hidden vertex.
         selection_pairs = {tuple(sorted((a, b))) for a, b in zip(self.selected, self.selected[1:])
-                           if a in selected_set and b in selected_set}
+                           if self.link_selection and a in selected_set and b in selected_set}
         if focus:
             selection_pairs = {(min(i,j),max(i,j)) for i,j,_ in bonds
                                if i in lit and j in lit and (i in central) != (j in central)}
@@ -3674,6 +3675,12 @@ class MainWindow(QMainWindow):
         self.ligand_btn.setCheckable(True)
         self.ligand_btn.clicked.connect(self.toggle_ligand_marks)
         controls.addWidget(self.ligand_btn)
+        self.replace_atoms_btn = text_widget(QPushButton, Message("替换原子", "Replace Atoms"))
+        bind_text(self.replace_atoms_btn, "setToolTip", Message(
+            "点选原子或按 Ctrl / Shift 多选，再从周期表选择新元素。原结构保留在原标签页。",
+            "Pick atoms here or in the preview, then choose an element. The original tab stays open."))
+        self.replace_atoms_btn.clicked.connect(self.replace_atoms)
+        controls.addWidget(self.replace_atoms_btn)
         self.label_buttons = []
         for attribute, _, name in ATOM_LABELS:
             button = QToolButton()
@@ -3932,6 +3939,7 @@ class MainWindow(QMainWindow):
         add_action(atom_menu, Message("选择相连片段", "Select Connected Fragment"), self.select_fragment)
         add_action(atom_menu, Message("反选原子", "Invert Atom Selection"), self.invert_atoms)
         add_action(atom_menu, Message("清空原子选择"), lambda: self.view.clear_selection())
+        self.replace_atoms_action = add_action(edit_menu, Message("替换原子…", "Replace Atoms…"), self.replace_atoms)
 
         # High-frequency inspections stay one click away. All other result
         # commands are grouped by subject, with just one level of submenus.
@@ -4792,7 +4800,7 @@ class MainWindow(QMainWindow):
             self.save_as_document(self.document)
 
     def save_as_document(self, document):
-        if (document.data or {}).get("ligand_id"):
+        if (document.data or {}).get("ligand_id") or (document.data or {}).get("atom_replacement"):
             default_path = document.path or document.name
             extension = Path(str(default_path)).suffix
             format_filter = f"{extension[1:].upper()} (*{extension})"
@@ -5119,7 +5127,7 @@ class MainWindow(QMainWindow):
         if n <= 1 and self.timer.isActive():
             self.toggle_play()
         for widget in (self.reset_btn, self.png_btn, self.bond_analysis_btn,
-                       self.ligand_btn, *self.label_buttons):
+                       self.ligand_btn, self.replace_atoms_btn, self.replace_atoms_action, *self.label_buttons):
             widget.setEnabled(has_atoms)
         if not self.view.ligand_hits and self.ligand_dialog:
             self.ligand_dialog.hide()
@@ -5384,6 +5392,11 @@ class MainWindow(QMainWindow):
         from chemview_exchange_ui import launch
         from chemview_tasks import guarded
         guarded(self.ligand_dialog, lambda: launch(self, hit))
+
+    def replace_atoms(self):
+        from chemview_atom_replace import launch
+        from chemview_tasks import guarded
+        guarded(self, lambda: launch(self))
 
     def center_selected_atoms(self):
         if not self.view.selected:
@@ -5784,7 +5797,7 @@ class MainWindow(QMainWindow):
     def xyz_text(frame):
         atoms = frame["atoms"]
         e = frame.get("energy")
-        title = frame["label"].replace("\n", " ")
+        title = frame.get("xyz_comment", frame["label"]).replace("\n", " ")
         if e is not None:
             title += "  E=%.8f" % e
         lines = [str(len(atoms)), title]
